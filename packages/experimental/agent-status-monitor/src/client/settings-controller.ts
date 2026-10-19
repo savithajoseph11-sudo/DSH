@@ -11,13 +11,17 @@ import {
   type SettingsFormScopeSnapshot,
   type SettingsFormShell,
 } from '@deepseek-ai/dsh-client-ui-primitives'
-import type { AgentStatusMonitorConfig } from '../types.ts'
+import {
+  DEFAULT_SUMMARIZER_SYSTEM_PROMPT,
+  type AgentStatusMonitorConfig,
+} from '../types.ts'
 
 /** Configuration namespace matching the plugin's Host entry. */
 export const AGENT_STATUS_MONITOR_NS = 'agent-status-monitor'
 
 /** Form state rendered by StatusMonitorSettingsCard. */
 export interface StatusMonitorSettingsCardState extends SettingsFormShell {
+  'triggers.mode': SettingsFieldState
   'triggers.intervalMinutes': SettingsFieldState
   'triggers.cooldownSeconds': SettingsFieldState
   'triggers.stepThreshold': SettingsFieldState
@@ -25,6 +29,8 @@ export interface StatusMonitorSettingsCardState extends SettingsFormShell {
   'summarizer.mode': SettingsFieldState
   'summarizer.provider': SettingsFieldState
   'summarizer.model': SettingsFieldState
+  'summarizer.language': SettingsFieldState
+  'summarizer.systemPrompt': SettingsFieldState
   'presentation.showToolBadges': SettingsFieldState
   'presentation.maxTokens': SettingsFieldState
 }
@@ -34,6 +40,7 @@ export interface StatusMonitorSettingsCardFace extends SettingsFormActions {
   hooks: {
     statusMonitorSettings: SnapshotStore<StatusMonitorSettingsCardState>
   }
+  resetSystemPrompt?: () => void
 }
 
 /** Bounded integer field specification with range validation. */
@@ -105,8 +112,68 @@ function booleanField(field: string, defaultValue = true): SettingsFieldSpec {
   }
 }
 
+/** Trigger mode field specification. */
+function triggerModeField(field: string): SettingsFieldSpec {
+  return {
+    field,
+    format: value => (value === 'on_demand' ? 'on_demand' : 'auto'),
+    parse: (text) => {
+      const trimmed = text.trim()
+      if (trimmed === '') return { kind: 'clear' }
+      if (trimmed === 'auto' || trimmed === 'on_demand') return { kind: 'set', value: trimmed }
+      return undefined
+    },
+  }
+}
+
+/** Summarizer language field specification. */
+function languageField(field: string): SettingsFieldSpec {
+  const allowed = new Set(['auto', 'ru', 'en', 'zh'])
+  return {
+    field,
+    format: value => (typeof value === 'string' && allowed.has(value) ? value : 'auto'),
+    parse: (text) => {
+      const trimmed = text.trim()
+      if (trimmed === '') return { kind: 'clear' }
+      if (allowed.has(trimmed)) return { kind: 'set', value: trimmed }
+      return undefined
+    },
+  }
+}
+
+/** System prompt field specification. */
+function systemPromptField(field: string): SettingsFieldSpec {
+  return {
+    field,
+    format: value => (typeof value === 'string' && value.length > 0 ? value : DEFAULT_SUMMARIZER_SYSTEM_PROMPT),
+    parse: (text) => {
+      const trimmed = text.trim()
+      return trimmed === '' ? { kind: 'clear' } : { kind: 'set', value: text }
+    },
+  }
+}
+
+/** Creates field specifications for all configuration fields. */
+export function createFieldSpecs(): SettingsFieldSpec[] {
+  return [
+    triggerModeField('triggers.mode'),
+    boundedIntegerField('triggers.intervalMinutes', 1, 30, 5),
+    boundedIntegerField('triggers.cooldownSeconds', 30, 600, 90),
+    boundedIntegerField('triggers.stepThreshold', 3, 50, 8),
+    boundedIntegerField('triggers.longToolThresholdSeconds', 15, 600, 90),
+    modeField('summarizer.mode'),
+    textField('summarizer.provider'),
+    textField('summarizer.model'),
+    languageField('summarizer.language'),
+    systemPromptField('summarizer.systemPrompt'),
+    booleanField('presentation.showToolBadges', true),
+    boundedIntegerField('presentation.maxTokens', 50, 2000, 150),
+  ]
+}
+
 interface FlatTarget {
   triggers?: {
+    mode?: string
     intervalMinutes?: number
     cooldownSeconds?: number
     stepThreshold?: number
@@ -116,6 +183,8 @@ interface FlatTarget {
     mode?: string
     provider?: string
     model?: string
+    language?: string
+    systemPrompt?: string
   }
   presentation?: {
     showToolBadges?: boolean
@@ -131,6 +200,7 @@ export function flattenConfig(root: unknown): Record<string, unknown> {
   const obj = root as FlatTarget
 
   if (obj.triggers && typeof obj.triggers === 'object') {
+    if (typeof obj.triggers.mode === 'string') result['triggers.mode'] = obj.triggers.mode
     if (typeof obj.triggers.intervalMinutes === 'number') result['triggers.intervalMinutes'] = obj.triggers.intervalMinutes
     if (typeof obj.triggers.cooldownSeconds === 'number') result['triggers.cooldownSeconds'] = obj.triggers.cooldownSeconds
     if (typeof obj.triggers.stepThreshold === 'number') result['triggers.stepThreshold'] = obj.triggers.stepThreshold
@@ -141,6 +211,8 @@ export function flattenConfig(root: unknown): Record<string, unknown> {
     if (typeof obj.summarizer.mode === 'string') result['summarizer.mode'] = obj.summarizer.mode
     if (typeof obj.summarizer.provider === 'string') result['summarizer.provider'] = obj.summarizer.provider
     if (typeof obj.summarizer.model === 'string') result['summarizer.model'] = obj.summarizer.model
+    if (typeof obj.summarizer.language === 'string') result['summarizer.language'] = obj.summarizer.language
+    if (typeof obj.summarizer.systemPrompt === 'string') result['summarizer.systemPrompt'] = obj.summarizer.systemPrompt
   }
 
   if (obj.presentation && typeof obj.presentation === 'object') {
@@ -149,8 +221,8 @@ export function flattenConfig(root: unknown): Record<string, unknown> {
   }
 
   for (const key of [
-    'triggers.intervalMinutes', 'triggers.cooldownSeconds', 'triggers.stepThreshold', 'triggers.longToolThresholdSeconds',
-    'summarizer.mode', 'summarizer.provider', 'summarizer.model',
+    'triggers.mode', 'triggers.intervalMinutes', 'triggers.cooldownSeconds', 'triggers.stepThreshold', 'triggers.longToolThresholdSeconds',
+    'summarizer.mode', 'summarizer.provider', 'summarizer.model', 'summarizer.language', 'summarizer.systemPrompt',
     'presentation.showToolBadges', 'presentation.maxTokens',
   ]) {
     if (Object.hasOwn(obj, key) && !Object.hasOwn(result, key)) {
@@ -234,6 +306,7 @@ export function createMockScope(
   let revision = 1
   const base: AgentStatusMonitorConfig = {
     triggers: {
+      mode: 'auto',
       intervalMinutes: 5,
       cooldownSeconds: 90,
       stepThreshold: 8,
@@ -243,6 +316,8 @@ export function createMockScope(
       mode: 'inherit',
       provider: '',
       model: '',
+      language: 'auto',
+      systemPrompt: DEFAULT_SUMMARIZER_SYSTEM_PROMPT,
     },
     presentation: {
       showToolBadges: true,
@@ -310,23 +385,14 @@ export class StatusMonitorSettingsController {
   constructor(scope?: SettingsFormScope<AgentStatusMonitorConfig>) {
     const rawScope = scope ?? createMockScope()
     const adaptedScope = createAdaptedScope(rawScope)
-    this.form = new SettingsFormModel(adaptedScope, [
-      boundedIntegerField('triggers.intervalMinutes', 1, 30, 5),
-      boundedIntegerField('triggers.cooldownSeconds', 30, 600, 90),
-      boundedIntegerField('triggers.stepThreshold', 3, 50, 8),
-      boundedIntegerField('triggers.longToolThresholdSeconds', 15, 600, 90),
-      modeField('summarizer.mode'),
-      textField('summarizer.provider'),
-      textField('summarizer.model'),
-      booleanField('presentation.showToolBadges', true),
-      boundedIntegerField('presentation.maxTokens', 50, 2000, 150),
-    ])
+    this.form = new SettingsFormModel(adaptedScope, createFieldSpecs())
     this.store = this.form.bind(() => this.projection())
   }
 
   private projection(): StatusMonitorSettingsCardState {
     return {
       ...this.form.shell(),
+      'triggers.mode': this.form.field('triggers.mode'),
       'triggers.intervalMinutes': this.form.field('triggers.intervalMinutes'),
       'triggers.cooldownSeconds': this.form.field('triggers.cooldownSeconds'),
       'triggers.stepThreshold': this.form.field('triggers.stepThreshold'),
@@ -334,6 +400,8 @@ export class StatusMonitorSettingsController {
       'summarizer.mode': this.form.field('summarizer.mode'),
       'summarizer.provider': this.form.field('summarizer.provider'),
       'summarizer.model': this.form.field('summarizer.model'),
+      'summarizer.language': this.form.field('summarizer.language'),
+      'summarizer.systemPrompt': this.form.field('summarizer.systemPrompt'),
       'presentation.showToolBadges': this.form.field('presentation.showToolBadges'),
       'presentation.maxTokens': this.form.field('presentation.maxTokens'),
     }
@@ -348,8 +416,14 @@ export class StatusMonitorSettingsController {
   inject(): StatusMonitorSettingsCardFace {
     return {
       hooks: { statusMonitorSettings: this.store },
+      resetSystemPrompt: () => { this.resetSystemPrompt() },
       ...this.form.actions(),
     }
+  }
+
+  /** Reset system prompt field to its default value. */
+  resetSystemPrompt(): void {
+    this.edit('summarizer.systemPrompt', DEFAULT_SUMMARIZER_SYSTEM_PROMPT)
   }
 
   /** Stage draft text for a settings field. */

@@ -88,3 +88,28 @@
   line-height: 1.4;
   color: var(--dsw-alias-label-tertiary, #888888);
 }
+
+.textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 10px;
+  font-family: var(--dsw-font-mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace);
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--dsw-alias-label-primary, #ffffff);
+  background: var(--dsw-alias-bg-layer-3, rgba(255, 255, 255, 0.04));
+  border: 0.5px solid var(--dsw-alias-border-l4, rgba(255, 255, 255, 0.12));
+  border-radius: var(--dsw-radius-md, 6px);
+  resize: vertical;
+  min-height: 120px;
+}
+
+.textarea:focus-visible {
+  outline: var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary, #4e88ff));
+  outline-offset: 1px;
+}
+
+.textarea:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

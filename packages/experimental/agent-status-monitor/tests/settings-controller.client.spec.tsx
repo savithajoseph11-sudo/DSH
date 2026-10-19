@@ -25,7 +25,10 @@ import {
   settingsEn,
   settingsRu,
 } from '../src/client/index.ts'
-import type { AgentStatusMonitorConfig } from '../src/types.ts'
+import {
+  DEFAULT_SUMMARIZER_SYSTEM_PROMPT,
+  type AgentStatusMonitorConfig,
+} from '../src/types.ts'
 
 afterEach(cleanup)
 
@@ -41,6 +44,7 @@ function createTestScope(initial?: Partial<AgentStatusMonitorConfig>): TestScope
     writable: true,
     value: {
       triggers: {
+        mode: 'auto',
         intervalMinutes: 5,
         cooldownSeconds: 90,
         stepThreshold: 8,
@@ -51,6 +55,8 @@ function createTestScope(initial?: Partial<AgentStatusMonitorConfig>): TestScope
         mode: 'inherit',
         provider: '',
         model: '',
+        language: 'auto',
+        systemPrompt: DEFAULT_SUMMARIZER_SYSTEM_PROMPT,
         ...initial?.summarizer,
       },
       presentation: {
@@ -61,6 +67,7 @@ function createTestScope(initial?: Partial<AgentStatusMonitorConfig>): TestScope
     },
     base: {
       triggers: {
+        mode: 'auto',
         intervalMinutes: 5,
         cooldownSeconds: 90,
         stepThreshold: 8,
@@ -70,6 +77,8 @@ function createTestScope(initial?: Partial<AgentStatusMonitorConfig>): TestScope
         mode: 'inherit',
         provider: '',
         model: '',
+        language: 'auto',
+        systemPrompt: DEFAULT_SUMMARIZER_SYSTEM_PROMPT,
       },
       presentation: {
         showToolBadges: true,
@@ -105,6 +114,7 @@ describe('flattenConfig and createAdaptedScope', () => {
   it('correctly flattens nested configuration properties', () => {
     const config: AgentStatusMonitorConfig = {
       triggers: {
+        mode: 'on_demand',
         intervalMinutes: 10,
         cooldownSeconds: 120,
         stepThreshold: 12,
@@ -114,6 +124,8 @@ describe('flattenConfig and createAdaptedScope', () => {
         mode: 'custom',
         provider: 'deepseek',
         model: 'deepseek-chat',
+        language: 'ru',
+        systemPrompt: 'custom prompt',
       },
       presentation: {
         showToolBadges: false,
@@ -122,6 +134,7 @@ describe('flattenConfig and createAdaptedScope', () => {
     }
 
     const flat = flattenConfig(config)
+    expect(flat['triggers.mode']).toBe('on_demand')
     expect(flat['triggers.intervalMinutes']).toBe(10)
     expect(flat['triggers.cooldownSeconds']).toBe(120)
     expect(flat['triggers.stepThreshold']).toBe(12)
@@ -129,6 +142,8 @@ describe('flattenConfig and createAdaptedScope', () => {
     expect(flat['summarizer.mode']).toBe('custom')
     expect(flat['summarizer.provider']).toBe('deepseek')
     expect(flat['summarizer.model']).toBe('deepseek-chat')
+    expect(flat['summarizer.language']).toBe('ru')
+    expect(flat['summarizer.systemPrompt']).toBe('custom prompt')
     expect(flat['presentation.showToolBadges']).toBe(false)
     expect(flat['presentation.maxTokens']).toBe(250)
   })
@@ -163,6 +178,10 @@ describe('StatusMonitorSettingsController', () => {
     expect(state.saving).toBe(false)
     expect(state.failed).toBe(false)
 
+    expect(state['triggers.mode'].text).toBe('auto')
+    expect(state['triggers.mode'].overridden).toBe(false)
+    expect(state['triggers.mode'].invalid).toBe(false)
+
     expect(state['triggers.intervalMinutes'].text).toBe('5')
     expect(state['triggers.intervalMinutes'].overridden).toBe(false)
     expect(state['triggers.intervalMinutes'].invalid).toBe(false)
@@ -174,9 +193,32 @@ describe('StatusMonitorSettingsController', () => {
     expect(state['summarizer.mode'].text).toBe('inherit')
     expect(state['summarizer.provider'].text).toBe('')
     expect(state['summarizer.model'].text).toBe('')
+    expect(state['summarizer.language'].text).toBe('auto')
+    expect(state['summarizer.language'].overridden).toBe(false)
+    expect(state['summarizer.language'].invalid).toBe(false)
+
+    expect(state['summarizer.systemPrompt'].text).toBe(DEFAULT_SUMMARIZER_SYSTEM_PROMPT)
+    expect(state['summarizer.systemPrompt'].overridden).toBe(false)
+    expect(state['summarizer.systemPrompt'].invalid).toBe(false)
 
     expect(state['presentation.showToolBadges'].text).toBe('true')
     expect(state['presentation.maxTokens'].text).toBe('150')
+  })
+
+  it('validates triggers.mode (auto / on_demand)', () => {
+    const controller = new StatusMonitorSettingsController()
+
+    controller.edit('triggers.mode', 'on_demand')
+    expect(controller.getSnapshot()['triggers.mode'].text).toBe('on_demand')
+    expect(controller.getSnapshot()['triggers.mode'].invalid).toBe(false)
+    expect(controller.getSnapshot()['triggers.mode'].overridden).toBe(true)
+
+    controller.edit('triggers.mode', 'auto')
+    expect(controller.getSnapshot()['triggers.mode'].text).toBe('auto')
+    expect(controller.getSnapshot()['triggers.mode'].invalid).toBe(false)
+
+    controller.edit('triggers.mode', 'invalid-mode')
+    expect(controller.getSnapshot()['triggers.mode'].invalid).toBe(true)
   })
 
   it('validates triggers.intervalMinutes bounds (1..30)', () => {
@@ -267,6 +309,36 @@ describe('StatusMonitorSettingsController', () => {
     expect(controller.getSnapshot()['summarizer.model'].invalid).toBe(false)
   })
 
+  it('validates summarizer.language (auto / ru / en / zh)', () => {
+    const controller = new StatusMonitorSettingsController()
+
+    for (const lang of ['ru', 'en', 'zh', 'auto'] as const) {
+      controller.edit('summarizer.language', lang)
+      expect(controller.getSnapshot()['summarizer.language'].text).toBe(lang)
+      expect(controller.getSnapshot()['summarizer.language'].invalid).toBe(false)
+    }
+
+    controller.edit('summarizer.language', 'es')
+    expect(controller.getSnapshot()['summarizer.language'].invalid).toBe(true)
+  })
+
+  it('validates summarizer.systemPrompt and resetSystemPrompt', () => {
+    const controller = new StatusMonitorSettingsController()
+
+    controller.edit('summarizer.systemPrompt', 'Custom instructions for agent monitoring')
+    let state = controller.getSnapshot()
+    expect(state['summarizer.systemPrompt'].text).toBe('Custom instructions for agent monitoring')
+    expect(state['summarizer.systemPrompt'].invalid).toBe(false)
+    expect(state['summarizer.systemPrompt'].overridden).toBe(true)
+    expect(state.dirty).toBe(true)
+
+    // Reset via resetSystemPrompt()
+    controller.resetSystemPrompt()
+    state = controller.getSnapshot()
+    expect(state['summarizer.systemPrompt'].text).toBe(DEFAULT_SUMMARIZER_SYSTEM_PROMPT)
+    expect(state['summarizer.systemPrompt'].invalid).toBe(false)
+  })
+
   it('validates presentation fields', () => {
     const controller = new StatusMonitorSettingsController()
 
@@ -315,18 +387,24 @@ describe('StatusMonitorSettingsController', () => {
     const testScope = createTestScope()
     const controller = new StatusMonitorSettingsController(testScope.scope)
 
+    controller.edit('triggers.mode', 'on_demand')
     controller.edit('triggers.intervalMinutes', '15')
     controller.edit('summarizer.mode', 'custom')
     controller.edit('summarizer.provider', 'deepseek')
+    controller.edit('summarizer.language', 'ru')
+    controller.edit('summarizer.systemPrompt', 'custom prompt')
 
     await controller.save()
 
     expect(testScope.mutate).toHaveBeenCalledTimes(1)
     const callOps = testScope.mutate.mock.calls[0]![0]
     expect(callOps).toEqual([
+      { op: 'set', path: ['triggers', 'mode'], value: 'on_demand' },
       { op: 'set', path: ['triggers', 'intervalMinutes'], value: 15 },
       { op: 'set', path: ['summarizer', 'mode'], value: 'custom' },
       { op: 'set', path: ['summarizer', 'provider'], value: 'deepseek' },
+      { op: 'set', path: ['summarizer', 'language'], value: 'ru' },
+      { op: 'set', path: ['summarizer', 'systemPrompt'], value: 'custom prompt' },
     ])
 
     // Drafts cleared after save
@@ -376,6 +454,11 @@ describe('StatusMonitorSettingsCard Component', () => {
     expect(screen.getByText(settingsEn['section.summarizer'])).toBeTruthy()
     expect(screen.getByText(settingsEn['section.presentation'])).toBeTruthy()
 
+    // Mode segmented control exists
+    expect(screen.getByRole('tablist', { name: settingsEn['triggers.mode.label'] })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: settingsEn['triggers.mode.auto'] })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: settingsEn['triggers.mode.on_demand'] })).toBeTruthy()
+
     // Form inputs exist with initial values
     const intervalInput = screen.getByLabelText(settingsEn['triggers.intervalMinutes.label']) as HTMLInputElement
     expect(intervalInput.value).toBe('5')
@@ -394,6 +477,18 @@ describe('StatusMonitorSettingsCard Component', () => {
     const modelInput = screen.getByLabelText(settingsEn['summarizer.model.label']) as HTMLInputElement
     expect(providerInput.disabled).toBe(true)
     expect(modelInput.disabled).toBe(true)
+
+    // Language selector segmented control exists
+    expect(screen.getByRole('tablist', { name: settingsEn['summarizer.language.label'] })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: settingsEn['summarizer.language.auto'] })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: settingsEn['summarizer.language.ru'] })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: settingsEn['summarizer.language.en'] })).toBeTruthy()
+    expect(screen.getByRole('tab', { name: settingsEn['summarizer.language.zh'] })).toBeTruthy()
+
+    // System prompt textarea and reset button exist
+    const promptTextarea = screen.getByLabelText(settingsEn['summarizer.systemPrompt.label']) as HTMLTextAreaElement
+    expect(promptTextarea.value).toBe(DEFAULT_SUMMARIZER_SYSTEM_PROMPT)
+    expect(screen.getByRole('button', { name: settingsEn['summarizer.systemPrompt.reset'] })).toBeTruthy()
   })
 
   it('enables provider and model fields when summarizer mode is custom', () => {
@@ -418,6 +513,32 @@ describe('StatusMonitorSettingsCard Component', () => {
     expect(controller.getSnapshot().dirty).toBe(true)
   })
 
+  it('allows editing mode, language, and system prompt through UI', () => {
+    const controller = new StatusMonitorSettingsController()
+    render(<StatusMonitorSettingsCard controller={controller} />)
+
+    // 1. Mode selection
+    const onDemandTab = screen.getByRole('tab', { name: settingsEn['triggers.mode.on_demand'] })
+    fireEvent.click(onDemandTab)
+    expect(controller.getSnapshot()['triggers.mode'].text).toBe('on_demand')
+    expect(controller.getSnapshot().dirty).toBe(true)
+
+    // 2. Language selection
+    const zhTab = screen.getByRole('tab', { name: settingsEn['summarizer.language.zh'] })
+    fireEvent.click(zhTab)
+    expect(controller.getSnapshot()['summarizer.language'].text).toBe('zh')
+
+    // 3. System prompt editing
+    const promptTextarea = screen.getByLabelText(settingsEn['summarizer.systemPrompt.label']) as HTMLTextAreaElement
+    fireEvent.change(promptTextarea, { target: { value: 'Custom prompt from UI test' } })
+    expect(controller.getSnapshot()['summarizer.systemPrompt'].text).toBe('Custom prompt from UI test')
+
+    // 4. Reset to default button
+    const resetBtn = screen.getByTestId('reset-system-prompt')
+    fireEvent.click(resetBtn)
+    expect(controller.getSnapshot()['summarizer.systemPrompt'].text).toBe(DEFAULT_SUMMARIZER_SYSTEM_PROMPT)
+  })
+
   it('supports localized Russian text', () => {
     const t = (key: keyof typeof settingsRu) => settingsRu[key]
     const controller = new StatusMonitorSettingsController()
@@ -427,6 +548,9 @@ describe('StatusMonitorSettingsCard Component', () => {
     expect(screen.getByText(settingsRu['section.summarizer'])).toBeTruthy()
     expect(screen.getByText(settingsRu['section.presentation'])).toBeTruthy()
     expect(screen.getByLabelText(settingsRu['triggers.intervalMinutes.label'])).toBeTruthy()
+    expect(screen.getByRole('tablist', { name: settingsRu['triggers.mode.label'] })).toBeTruthy()
+    expect(screen.getByRole('tablist', { name: settingsRu['summarizer.language.label'] })).toBeTruthy()
+    expect(screen.getByLabelText(settingsRu['summarizer.systemPrompt.label'])).toBeTruthy()
   })
 })
 

@@ -29,6 +29,7 @@ export type StatusMonitorSettingsCardProps =
   & Partial<InjectFace<StatusMonitorSettingsCardFace>>
   & {
     controller?: StatusMonitorSettingsController | undefined
+    resetSystemPrompt?: (() => void) | undefined
   }
 
 /** Fallback dictionary lookup. */
@@ -69,6 +70,7 @@ export function StatusMonitorSettingsCard(props: StatusMonitorSettingsCardProps)
   const discard = props.discard ?? (() => { activeController.discard() })
   const edit = props.edit ?? ((field: string, text: string) => { activeController.edit(field, text) })
   const resetField = props.resetField ?? ((field: string) => { activeController.resetField(field) })
+  const resetSystemPrompt = props.resetSystemPrompt ?? (() => { activeController.resetSystemPrompt() })
 
   return (
     <SettingsForm
@@ -80,6 +82,41 @@ export function StatusMonitorSettingsCard(props: StatusMonitorSettingsCardProps)
       {/* 1. Triggers Section */}
       <div className={css.section} data-testid="section-triggers">
         <h3 className={css.sectionTitle}>{t('section.triggers')}</h3>
+
+        <div className={css.field}>
+          <div className={css.head}>
+            <div className={css.labelGroup}>
+              <label className={css.label} htmlFor="status-monitor-triggers-mode">
+                {t('triggers.mode.label')}
+              </label>
+            </div>
+            {state['triggers.mode'].overridden ? (
+              <span className={css.badges}>
+                <Tag tone="neutral">{t('overridden')}</Tag>
+                <button
+                  type="button"
+                  className={css.reset}
+                  disabled={!state.writable}
+                  onClick={() => { resetField('triggers.mode') }}
+                >
+                  {t('reset')}
+                </button>
+              </span>
+            ) : null}
+          </div>
+          <SegmentedControl
+            id="status-monitor-triggers-mode"
+            label={t('triggers.mode.label')}
+            disabled={!state.writable}
+            value={state['triggers.mode'].text === 'on_demand' ? 'on_demand' : 'auto'}
+            options={[
+              { value: 'auto', label: t('triggers.mode.auto') },
+              { value: 'on_demand', label: t('triggers.mode.on_demand') },
+            ]}
+            onChange={(val) => { edit('triggers.mode', val) }}
+          />
+          <p className={css.hint}>{t('triggers.mode.hint')}</p>
+        </div>
 
         <SettingsValueField
           id="status-monitor-interval"
@@ -203,6 +240,82 @@ export function StatusMonitorSettingsCard(props: StatusMonitorSettingsCardProps)
           onEdit={(text) => { edit('summarizer.model', text) }}
           onReset={() => { resetField('summarizer.model') }}
         />
+
+        <div className={css.field}>
+          <div className={css.head}>
+            <div className={css.labelGroup}>
+              <label className={css.label} htmlFor="status-monitor-summarizer-language">
+                {t('summarizer.language.label')}
+              </label>
+            </div>
+            {state['summarizer.language'].overridden ? (
+              <span className={css.badges}>
+                <Tag tone="neutral">{t('overridden')}</Tag>
+                <button
+                  type="button"
+                  className={css.reset}
+                  disabled={!state.writable}
+                  onClick={() => { resetField('summarizer.language') }}
+                >
+                  {t('reset')}
+                </button>
+              </span>
+            ) : null}
+          </div>
+          <SegmentedControl
+            id="status-monitor-summarizer-language"
+            label={t('summarizer.language.label')}
+            disabled={!state.writable}
+            value={
+              state['summarizer.language'].text === 'ru' ||
+              state['summarizer.language'].text === 'en' ||
+              state['summarizer.language'].text === 'zh'
+                ? state['summarizer.language'].text
+                : 'auto'
+            }
+            options={[
+              { value: 'auto', label: t('summarizer.language.auto') },
+              { value: 'ru', label: t('summarizer.language.ru') },
+              { value: 'en', label: t('summarizer.language.en') },
+              { value: 'zh', label: t('summarizer.language.zh') },
+            ]}
+            onChange={(val) => { edit('summarizer.language', val) }}
+          />
+          <p className={css.hint}>{t('summarizer.language.hint')}</p>
+        </div>
+
+        <div className={css.field}>
+          <div className={css.head}>
+            <div className={css.labelGroup}>
+              <label className={css.label} htmlFor="status-monitor-summarizer-system-prompt">
+                {t('summarizer.systemPrompt.label')}
+              </label>
+            </div>
+            <span className={css.badges}>
+              {state['summarizer.systemPrompt'].overridden ? (
+                <Tag tone="neutral">{t('overridden')}</Tag>
+              ) : null}
+              <button
+                type="button"
+                data-testid="reset-system-prompt"
+                className={css.reset}
+                disabled={!state.writable}
+                onClick={resetSystemPrompt}
+              >
+                {t('summarizer.systemPrompt.reset')}
+              </button>
+            </span>
+          </div>
+          <textarea
+            id="status-monitor-summarizer-system-prompt"
+            className={css.textarea}
+            value={state['summarizer.systemPrompt'].text}
+            disabled={!state.writable}
+            rows={8}
+            onChange={(e) => { edit('summarizer.systemPrompt', e.target.value) }}
+          />
+          <p className={css.hint}>{t('summarizer.systemPrompt.hint')}</p>
+        </div>
       </div>
 
       {/* 3. Presentation Section */}
