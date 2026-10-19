@@ -28,6 +28,7 @@ export interface GenerateSummaryOptions {
   ctx?: Context | undefined
   agent?: Agent | undefined
   signal?: AbortSignal | undefined
+  timeoutMs?: number | undefined
 }
 
 /**
@@ -240,9 +241,14 @@ export async function generateStatusSummary(options: GenerateSummaryOptions): Pr
 
   // LLM call is strictly out-of-band with a bounded deadline (default 10s)
   const controller = new AbortController()
-  const timeoutId = setTimeout(() => { controller.abort() }, 10000)
+  const timeoutMs = options.timeoutMs ?? 10000
+  const timeoutId = setTimeout(() => { controller.abort() }, timeoutMs)
 
-  const abortListener = (): void => { controller.abort() }
+  if (signal?.aborted) {
+    controller.abort(signal.reason)
+  }
+
+  const abortListener = (): void => { controller.abort(signal?.reason) }
   signal?.addEventListener('abort', abortListener)
 
   try {
@@ -250,7 +256,7 @@ export async function generateStatusSummary(options: GenerateSummaryOptions): Pr
     const messages: RequestMessage[] = [
       createUserMessage({
         content: [{ type: 'text', text: promptText }],
-        source: { kind: 'agent-status-monitor' } as never,
+        source: { kind: 'agent-status-monitor' },
       }),
     ]
 

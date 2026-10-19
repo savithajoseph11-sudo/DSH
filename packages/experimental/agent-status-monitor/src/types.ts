@@ -138,3 +138,9 @@ declare module '@deepseek-ai/dsh-session' {
     'todo/write': { todos: TodoItemSnapshot[] }
   }
 }
+
+declare module '@deepseek-ai/dsh-llm' {
+  interface MessageSourceMap {
+    'agent-status-monitor': { kind: 'agent-status-monitor' }
+  }
+}

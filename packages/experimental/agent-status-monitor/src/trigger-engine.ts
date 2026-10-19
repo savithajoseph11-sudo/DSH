@@ -47,8 +47,8 @@ export function evaluateTriggerCondition(
     }
   }
 
-  // 3. Long-running tool execution
-  if (snapshot.activeTool !== undefined) {
+  // 3. Long-running tool execution (dormant when no turn is active)
+  if (snapshot.isTurnActive && snapshot.activeTool !== undefined) {
     const activeToolDurationMs = now - snapshot.activeTool.startTime
     const longToolMs = config.longToolThresholdSeconds * 1000
     if (activeToolDurationMs >= longToolMs) {
@@ -69,15 +69,17 @@ export function evaluateTriggerCondition(
     }
   }
 
-  // 5. Watchdog interval timer
-  const baselineTime = snapshot.lastEmittedCardTime ?? snapshot.turnStartTime
-  const timeSinceBaselineMs = now - baselineTime
-  const intervalMs = config.intervalMinutes * 60 * 1000
-  if (timeSinceBaselineMs >= intervalMs) {
-    return {
-      shouldTrigger: true,
-      reason: 'timer',
-      details: `${Math.floor(timeSinceBaselineMs / 60000)}m elapsed since baseline (interval: ${config.intervalMinutes}m)`,
+  // 5. Watchdog interval timer (dormant when no turn is active)
+  if (snapshot.isTurnActive) {
+    const baselineTime = snapshot.lastEmittedCardTime ?? snapshot.turnStartTime
+    const timeSinceBaselineMs = now - baselineTime
+    const intervalMs = config.intervalMinutes * 60 * 1000
+    if (timeSinceBaselineMs >= intervalMs) {
+      return {
+        shouldTrigger: true,
+        reason: 'timer',
+        details: `${Math.floor(timeSinceBaselineMs / 60000)}m elapsed since baseline (interval: ${config.intervalMinutes}m)`,
+      }
     }
   }
 

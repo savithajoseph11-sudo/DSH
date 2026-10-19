@@ -196,6 +196,11 @@ export function apply(ctx: Context, inputConfig: AgentStatusMonitorConfig = {}):
     }
   }, 5000)
 
+  // 5. Clean up session state on disposal to prevent memory leaks
+  ctx.on('session/disposed', (session) => {
+    sessionMap.delete(session.id)
+  })
+
   // Clean up on fiber disposal
   ctx.effect(() => () => {
     clearInterval(watchdogTimer)

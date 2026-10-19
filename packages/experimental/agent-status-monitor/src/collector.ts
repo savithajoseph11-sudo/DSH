@@ -49,6 +49,34 @@ export class RingBuffer<T> {
   }
 }
 
+/** Maximum length for string properties in stored tool input records. */
+const MAX_TOOL_INPUT_STRING_LENGTH = 256
+
+function sanitizeValue(val: unknown, depth = 0): unknown {
+  if (typeof val === 'string') {
+    return val.length > MAX_TOOL_INPUT_STRING_LENGTH
+      ? `${val.slice(0, MAX_TOOL_INPUT_STRING_LENGTH)}...`
+      : val
+  }
+  if (val === null || typeof val !== 'object' || depth >= 3) {
+    return val
+  }
+  if (Array.isArray(val)) {
+    return val.slice(0, 20).map(item => sanitizeValue(item, depth + 1))
+  }
+  const result: Record<string, unknown> = {}
+  for (const [key, prop] of Object.entries(val as Record<string, unknown>)) {
+    result[key] = sanitizeValue(prop, depth + 1)
+  }
+  return result
+}
+
+/** Sanitizes tool inputs to avoid retaining huge strings (e.g. file dumps) in memory. */
+export function sanitizeToolInput(input?: Record<string, unknown>): Record<string, unknown> | undefined {
+  if (input === undefined) return undefined
+  return sanitizeValue(input, 0) as Record<string, unknown>
+}
+
 /** Summarizes tool input arguments for active operation display. */
 function summarizeToolInput(input?: Record<string, unknown>): string | undefined {
   if (input === undefined) return undefined
@@ -72,6 +100,7 @@ function summarizeToolInput(input?: Record<string, unknown>): string | undefined
 export interface CollectorSnapshot {
   turn: number
   step: number
+  isTurnActive: boolean
   turnStartTime: number
   elapsedSeconds: number
   stepsCompleted: number
@@ -88,6 +117,7 @@ export interface CollectorSnapshot {
 export class ActivityCollector {
   public turn = 1
   public step = 1
+  public isTurnActive = false
   public turnStartTime: number
   public sessionStartTime: number
   public stepsCompleted = 0
@@ -114,10 +144,12 @@ export class ActivityCollector {
   onTurnStart(turn: number, time?: number): void {
     this.turn = turn
     this.step = 1
+    this.isTurnActive = true
     this.turnStartTime = time ?? Date.now()
   }
 
   onTurnEnd(_turn: number, _reason?: unknown, _time?: number): void {
+    this.isTurnActive = false
     this.activeTool = undefined
     this.pendingToolStarts.clear()
   }
@@ -136,12 +168,13 @@ export class ActivityCollector {
 
   onToolStart(callId: string, toolName: string, input?: Record<string, unknown>, time?: number): void {
     const start = time ?? Date.now()
-    this.pendingToolStarts.set(callId, { toolName, startTime: start, input })
+    const sanitized = sanitizeToolInput(input)
+    this.pendingToolStarts.set(callId, { toolName, startTime: start, input: sanitized })
     const active: ActiveToolOperation = {
       callId,
       toolName,
       startTime: start,
-      inputSummary: summarizeToolInput(input),
+      inputSummary: summarizeToolInput(sanitized),
     }
     this.activeTool = active
   }
@@ -227,6 +260,7 @@ export class ActivityCollector {
     return {
       turn: this.turn,
       step: this.step,
+      isTurnActive: this.isTurnActive,
       turnStartTime: this.turnStartTime,
       elapsedSeconds: Math.max(0, Math.floor((now - this.turnStartTime) / 1000)),
       stepsCompleted: this.stepsCompleted,
@@ -243,6 +277,7 @@ export class ActivityCollector {
   reset(): void {
     this.turn = 1
     this.step = 1
+    this.isTurnActive = false
     const now = Date.now()
     this.turnStartTime = now
     this.sessionStartTime = now

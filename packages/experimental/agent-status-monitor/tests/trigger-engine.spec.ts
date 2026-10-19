@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import { Session, SessionId, SessionStore } from '@deepseek-ai/dsh-session'
@@ -8,14 +8,17 @@ import * as AgentStatusMonitor from '../src/index.ts'
 import {
   ActivityCollector,
   RingBuffer,
+  sanitizeToolInput,
 } from '../src/collector.ts'
 import {
   TriggerEngine,
 } from '../src/trigger-engine.ts'
 import {
   generateHeuristicSummary,
+  generateStatusSummary,
 } from '../src/summarizer.ts'
 import type {
+  ResolvedAgentStatusMonitorConfig,
   StatusCardPayload,
   TriggersConfig,
 } from '../src/types.ts'
@@ -93,6 +96,35 @@ describe('ActivityCollector', () => {
     collector.onTurnStart(2, baseTime + 2000)
     expect(collector.turn).toBe(2)
     expect(collector.step).toBe(1)
+    expect(collector.isTurnActive).toBe(true)
+
+    collector.onTurnEnd(2, undefined, baseTime + 3000)
+    expect(collector.isTurnActive).toBe(false)
+    expect(collector.getSnapshot().isTurnActive).toBe(false)
+  })
+
+  it('sanitizes large tool inputs (> 256 chars) in memory and ring buffer', () => {
+    const collector = new ActivityCollector()
+    const longContent = 'A'.repeat(500)
+    const normalPath = 'src/index.ts'
+
+    collector.onToolStart('c1', 'write', { file_path: normalPath, content: longContent }, 1000)
+    expect(collector.activeTool?.inputSummary).toBe(normalPath)
+
+    collector.onToolResult('c1', 'write', false, 1200)
+    const snapshot = collector.getSnapshot(1300)
+    expect(snapshot.recentTools).toHaveLength(1)
+
+    const storedInput = snapshot.recentTools[0]?.input as { file_path?: string; content?: string }
+    expect(storedInput.file_path).toBe(normalPath)
+    expect(storedInput.content?.length).toBe(256 + 3) // 256 chars + '...'
+    expect(storedInput.content?.startsWith('A'.repeat(256))).toBe(true)
+    expect(storedInput.content?.endsWith('...')).toBe(true)
+
+    // Also test direct function behavior
+    expect(sanitizeToolInput(undefined)).toBeUndefined()
+    const sanitizedDirect = sanitizeToolInput({ note: 'B'.repeat(300) })
+    expect(sanitizedDirect?.note).toBe(`${'B'.repeat(256)}...`)
   })
 
   it('tracks tool execution, duration, and counts', () => {
@@ -211,6 +243,7 @@ describe('TriggerEngine & evaluateTriggerCondition', () => {
 
   it('triggers on long-running tool execution', () => {
     const collector = new ActivityCollector({ startTime: 0 })
+    collector.onTurnStart(1, 0)
     // Tool started at t=10_000
     collector.onToolStart('call-1', 'bash', { command: 'heavy-task' }, 10_000)
 
@@ -227,6 +260,7 @@ describe('TriggerEngine & evaluateTriggerCondition', () => {
 
   it('triggers on step burst threshold', () => {
     const collector = new ActivityCollector({ startTime: 0 })
+    collector.onTurnStart(1, 0)
     for (let i = 1; i <= 7; i++) {
       collector.onStepEnd(1, i, i * 1000)
     }
@@ -245,6 +279,7 @@ describe('TriggerEngine & evaluateTriggerCondition', () => {
 
   it('triggers on watchdog timer interval', () => {
     const collector = new ActivityCollector({ startTime: 0 })
+    collector.onTurnStart(1, 0)
 
     // Check at t=4 minutes (240s < 300s)
     let snapshot = collector.getSnapshot(240_000)
@@ -257,8 +292,39 @@ describe('TriggerEngine & evaluateTriggerCondition', () => {
     expect(result.reason).toBe('timer')
   })
 
+  it('remains dormant when turn is inactive (timer and long_tool do not fire)', () => {
+    const collector = new ActivityCollector({ startTime: 0 })
+    // No onTurnStart -> isTurnActive is false
+    expect(collector.isTurnActive).toBe(false)
+
+    // 10 minutes elapsed
+    let snapshot = collector.getSnapshot(600_000)
+    let result = engine.evaluate(snapshot, 600_000)
+    expect(result.shouldTrigger).toBe(false)
+
+    // Even if an active tool is recorded before turn start
+    collector.onToolStart('c1', 'bash', { command: 'hung-task' }, 0)
+    snapshot = collector.getSnapshot(600_000)
+    result = engine.evaluate(snapshot, 600_000)
+    expect(result.shouldTrigger).toBe(false)
+
+    // Start turn -> triggers now fire
+    collector.onTurnStart(1, 0)
+    snapshot = collector.getSnapshot(600_000)
+    result = engine.evaluate(snapshot, 600_000)
+    expect(result.shouldTrigger).toBe(true)
+    expect(result.reason).toBe('long_tool')
+
+    // End turn -> dormant again
+    collector.onTurnEnd(1)
+    snapshot = collector.getSnapshot(600_000)
+    result = engine.evaluate(snapshot, 600_000)
+    expect(result.shouldTrigger).toBe(false)
+  })
+
   it('respects priority: milestone > long_tool > step_threshold > timer', () => {
     const collector = new ActivityCollector({ startTime: 0 })
+    collector.onTurnStart(1, 0)
     // Satisfy step threshold (8 steps)
     for (let i = 1; i <= 8; i++) {
       collector.onStepEnd(1, i, i * 1000)
@@ -393,6 +459,177 @@ describe('Context Isolation Invariant', () => {
   })
 })
 
+describe('generateStatusSummary with LLM streaming and fallbacks', () => {
+  const testConfig: ResolvedAgentStatusMonitorConfig = {
+    triggers: DEFAULT_TRIGGERS,
+    summarizer: {
+      mode: 'custom',
+      provider: 'test-provider',
+      model: 'test-model',
+    },
+    presentation: {
+      showToolBadges: true,
+      maxTokens: 300,
+    },
+  }
+
+  const createTestSnapshot = () => {
+    const collector = new ActivityCollector()
+    collector.onTurnStart(1)
+    collector.onToolStart('c1', 'bash', { command: 'pnpm test' }, 1000)
+    collector.onToolResult('c1', 'bash', false, 1500)
+    return collector.getSnapshot(2000)
+  }
+
+  it('parses valid JSON streaming response into structured summary', async () => {
+    const snapshot = createTestSnapshot()
+    const mockLlm = {
+      stream: vi.fn(async function* () {
+        yield {
+          type: 'text-delta',
+          index: 0,
+          text: JSON.stringify({
+            accomplished: ['Executed shell command: pnpm test', 'Scaffolded modules'],
+            inProgress: 'Writing integration tests',
+          }),
+        }
+      }),
+    }
+
+    const mockCtx = {
+      get: (service: string) => (service === 'llm' ? mockLlm : undefined),
+    } as unknown as Context
+
+    const result = await generateStatusSummary({
+      snapshot,
+      config: testConfig,
+      reason: 'step_threshold',
+      ctx: mockCtx,
+    })
+
+    expect(result.summary.accomplished).toEqual([
+      'Executed shell command: pnpm test',
+      'Scaffolded modules',
+    ])
+    expect(result.summary.inProgress).toBe('Writing integration tests')
+  })
+
+  it('falls back to heuristic summary when LLM returns invalid JSON', async () => {
+    const snapshot = createTestSnapshot()
+    const heuristic = generateHeuristicSummary(snapshot, 'step_threshold')
+
+    const mockLlm = {
+      stream: vi.fn(async function* () {
+        yield {
+          type: 'text-delta',
+          index: 0,
+          text: 'Here is what happened: everything is fine!',
+        }
+      }),
+    }
+
+    const mockCtx = {
+      get: (service: string) => (service === 'llm' ? mockLlm : undefined),
+    } as unknown as Context
+
+    const result = await generateStatusSummary({
+      snapshot,
+      config: testConfig,
+      reason: 'step_threshold',
+      ctx: mockCtx,
+    })
+
+    expect(result.summary).toEqual(heuristic.summary)
+  })
+
+  it('falls back to heuristic summary when LLM stream throws an error', async () => {
+    const snapshot = createTestSnapshot()
+    const heuristic = generateHeuristicSummary(snapshot, 'step_threshold')
+
+    const mockLlm = {
+      stream: vi.fn(async function* () {
+        throw new Error('LLM connection reset by peer')
+      }),
+    }
+
+    const mockCtx = {
+      get: (service: string) => (service === 'llm' ? mockLlm : undefined),
+    } as unknown as Context
+
+    const result = await generateStatusSummary({
+      snapshot,
+      config: testConfig,
+      reason: 'step_threshold',
+      ctx: mockCtx,
+    })
+
+    expect(result.summary).toEqual(heuristic.summary)
+  })
+
+  it('falls back to heuristic summary on AbortController timeout', async () => {
+    const snapshot = createTestSnapshot()
+    const heuristic = generateHeuristicSummary(snapshot, 'step_threshold')
+
+    const mockLlm = {
+      stream: vi.fn(async function* () {
+        // Simulate slow stream that exceeds the 20ms timeout
+        await new Promise(resolve => setTimeout(resolve, 80))
+        yield {
+          type: 'text-delta',
+          index: 0,
+          text: JSON.stringify({ accomplished: ['Done'], inProgress: 'Working' }),
+        }
+      }),
+    }
+
+    const mockCtx = {
+      get: (service: string) => (service === 'llm' ? mockLlm : undefined),
+    } as unknown as Context
+
+    const result = await generateStatusSummary({
+      snapshot,
+      config: testConfig,
+      reason: 'step_threshold',
+      ctx: mockCtx,
+      timeoutMs: 20,
+    })
+
+    expect(result.summary).toEqual(heuristic.summary)
+  })
+
+  it('falls back to heuristic summary on external signal abort', async () => {
+    const snapshot = createTestSnapshot()
+    const heuristic = generateHeuristicSummary(snapshot, 'step_threshold')
+
+    const ac = new AbortController()
+    ac.abort()
+
+    const mockLlm = {
+      stream: vi.fn(async function* () {
+        yield {
+          type: 'text-delta',
+          index: 0,
+          text: JSON.stringify({ accomplished: ['Done'], inProgress: 'Working' }),
+        }
+      }),
+    }
+
+    const mockCtx = {
+      get: (service: string) => (service === 'llm' ? mockLlm : undefined),
+    } as unknown as Context
+
+    const result = await generateStatusSummary({
+      snapshot,
+      config: testConfig,
+      reason: 'step_threshold',
+      ctx: mockCtx,
+      signal: ac.signal,
+    })
+
+    expect(result.summary).toEqual(heuristic.summary)
+  })
+})
+
 describe('AgentStatusMonitor plugin lifecycle & hooks', () => {
   it('registers hooks and automatically emits status card on step burst', async () => {
     const ctx = new Context()
@@ -487,6 +724,21 @@ describe('AgentStatusMonitor plugin lifecycle & hooks', () => {
     expect(card.triggerReason).toBe('milestone')
     expect(card.summary.accomplished).toContain('Build core plugin architecture')
 
+    await fork.dispose()
+  })
+
+  it('cleans up session tracking on session/disposed to prevent memory leaks', async () => {
+    const ctx = new Context()
+    await ctx.plugin(SessionStore)
+    const fork = await ctx.plugin(AgentStatusMonitor)
+
+    const session = ctx.sessions.create(SessionId('test-dispose-leak-session'))
+    session.append('turn/start', { turn: 1 })
+
+    // Emit session/disposed
+    ctx.emit('session/disposed', session)
+
+    // Verify session disposal cleans up cleanly without errors
     await fork.dispose()
   })
 })
