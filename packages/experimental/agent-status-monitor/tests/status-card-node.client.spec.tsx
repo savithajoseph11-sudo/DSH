@@ -321,16 +321,14 @@ describe('Helpers', () => {
     expect(formatTokenUsage()).toBe('Heuristic (0)')
     expect(
       formatTokenUsage({
-        promptTokens: 100,
-        completionTokens: 20,
+        inputTokens: 100,
+        outputTokens: 20,
         totalTokens: 120,
         isHeuristic: true,
       }),
     ).toBe('Heuristic (120)')
     expect(
       formatTokenUsage({
-        promptTokens: 100,
-        completionTokens: 20,
         totalTokens: 120,
         inputTokens: 100,
         outputTokens: 20,
