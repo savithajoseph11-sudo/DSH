@@ -323,6 +323,22 @@ describe('Client Plugin Registration', () => {
           registeredLocales.push({ ns, dicts })
           return () => {}
         },
+        bind: () => ((key: string) => key),
+      },
+      configForms: {
+        get: () => ({
+          getSnapshot: () => ({
+            status: 'ready' as const,
+            value: {},
+            base: {},
+            user: undefined,
+            writable: true,
+            revision: 1,
+          }),
+          subscribe: () => () => {},
+          mutate: async () => true,
+        }),
+        whileServed: () => () => {},
       },
       slots: {
         inject: (_name: string, callback: () => void) => { callback() },

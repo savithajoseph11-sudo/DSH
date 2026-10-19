@@ -1,0 +1,252 @@
+/** React settings card component for Agent Status Monitor. */
+
+import { useState, useSyncExternalStore } from 'react'
+import {
+  Checkbox,
+  SegmentedControl,
+  SettingsForm,
+  SettingsValueField,
+  Tag,
+} from '@deepseek-ai/dsh-client-ui-primitives'
+import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
+import {
+  settingsEn,
+  settingsFormLabels,
+  type StatusMonitorSettingsKey,
+} from './locales.ts'
+import {
+  StatusMonitorSettingsController,
+  type StatusMonitorSettingsCardFace,
+  type StatusMonitorSettingsCardState,
+} from './settings-controller.ts'
+import css from './StatusMonitorSettingsCard.module.css'
+
+/** Props accepted by StatusMonitorSettingsCard. */
+export type StatusMonitorSettingsCardProps =
+  Partial<PropsRuntime<'plugins.item'>>
+  & Partial<PropsRuntime<'settings.section'>>
+  & Partial<PropsLocale<'settings.agentStatusMonitor'>>
+  & Partial<InjectFace<StatusMonitorSettingsCardFace>>
+  & {
+    controller?: StatusMonitorSettingsController | undefined
+  }
+
+/** Fallback dictionary lookup. */
+function defaultT(key: StatusMonitorSettingsKey): string {
+  return settingsEn[key]
+}
+
+/**
+ * Settings card for Agent Status Monitor: supports both plugins.item (summary and page)
+ * and settings.section (full settings panel layout with categorized sections).
+ */
+export function StatusMonitorSettingsCard(props: StatusMonitorSettingsCardProps) {
+  const t = props.t ?? defaultT
+
+  // If viewed as short summary in Plugins manager
+  if (props.view === 'summary') {
+    return <>{t('description')}</>
+  }
+
+  // Internal controller fallback if mounted outside slot injection
+  const [fallbackController] = useState(() => props.controller ?? new StatusMonitorSettingsController())
+  const activeController = props.controller ?? fallbackController
+
+  // Read state either from injected React hook or direct controller store
+  const hookState = props.useStatusMonitorSettings?.(snapshot => snapshot)
+  const storeState = useSyncExternalStore(
+    (onStoreChange) => {
+      const face = activeController.inject()
+      return face.hooks.statusMonitorSettings.subscribe(onStoreChange)
+    },
+    () => activeController.getSnapshot(),
+  )
+
+  const state: StatusMonitorSettingsCardState = hookState ?? storeState
+
+  const save = props.save ?? (() => { void activeController.save() })
+  const discard = props.discard ?? (() => { activeController.discard() })
+  const edit = props.edit ?? ((field: string, text: string) => { activeController.edit(field, text) })
+  const resetField = props.resetField ?? ((field: string) => { activeController.resetField(field) })
+
+  return (
+    <SettingsForm
+      labels={settingsFormLabels(t)}
+      state={state}
+      onSave={save}
+      onDiscard={discard}
+    >
+      {/* 1. Triggers Section */}
+      <div className={css.section} data-testid="section-triggers">
+        <h3 className={css.sectionTitle}>{t('section.triggers')}</h3>
+
+        <SettingsValueField
+          id="status-monitor-interval"
+          label={t('triggers.intervalMinutes.label')}
+          hint={t('triggers.intervalMinutes.hint')}
+          overriddenLabel={t('overridden')}
+          resetLabel={t('reset')}
+          invalidLabel={t('invalidNumber')}
+          numeric
+          disabled={!state.writable}
+          {...state['triggers.intervalMinutes']}
+          onEdit={(text) => { edit('triggers.intervalMinutes', text) }}
+          onReset={() => { resetField('triggers.intervalMinutes') }}
+        />
+
+        <SettingsValueField
+          id="status-monitor-cooldown"
+          label={t('triggers.cooldownSeconds.label')}
+          hint={t('triggers.cooldownSeconds.hint')}
+          overriddenLabel={t('overridden')}
+          resetLabel={t('reset')}
+          invalidLabel={t('invalidNumber')}
+          numeric
+          disabled={!state.writable}
+          {...state['triggers.cooldownSeconds']}
+          onEdit={(text) => { edit('triggers.cooldownSeconds', text) }}
+          onReset={() => { resetField('triggers.cooldownSeconds') }}
+        />
+
+        <SettingsValueField
+          id="status-monitor-step-threshold"
+          label={t('triggers.stepThreshold.label')}
+          hint={t('triggers.stepThreshold.hint')}
+          overriddenLabel={t('overridden')}
+          resetLabel={t('reset')}
+          invalidLabel={t('invalidNumber')}
+          numeric
+          disabled={!state.writable}
+          {...state['triggers.stepThreshold']}
+          onEdit={(text) => { edit('triggers.stepThreshold', text) }}
+          onReset={() => { resetField('triggers.stepThreshold') }}
+        />
+
+        <SettingsValueField
+          id="status-monitor-long-tool"
+          label={t('triggers.longToolThresholdSeconds.label')}
+          hint={t('triggers.longToolThresholdSeconds.hint')}
+          overriddenLabel={t('overridden')}
+          resetLabel={t('reset')}
+          invalidLabel={t('invalidNumber')}
+          numeric
+          disabled={!state.writable}
+          {...state['triggers.longToolThresholdSeconds']}
+          onEdit={(text) => { edit('triggers.longToolThresholdSeconds', text) }}
+          onReset={() => { resetField('triggers.longToolThresholdSeconds') }}
+        />
+      </div>
+
+      {/* 2. Summarizer Section */}
+      <div className={css.section} data-testid="section-summarizer">
+        <h3 className={css.sectionTitle}>{t('section.summarizer')}</h3>
+
+        <div className={css.field}>
+          <div className={css.head}>
+            <div className={css.labelGroup}>
+              <label className={css.label} htmlFor="status-monitor-summarizer-mode">
+                {t('summarizer.mode.label')}
+              </label>
+            </div>
+            {state['summarizer.mode'].overridden ? (
+              <span className={css.badges}>
+                <Tag tone="neutral">{t('overridden')}</Tag>
+                <button
+                  type="button"
+                  className={css.reset}
+                  disabled={!state.writable}
+                  onClick={() => { resetField('summarizer.mode') }}
+                >
+                  {t('reset')}
+                </button>
+              </span>
+            ) : null}
+          </div>
+          <SegmentedControl
+            id="status-monitor-summarizer-mode"
+            label={t('summarizer.mode.label')}
+            value={state['summarizer.mode'].text === 'custom' ? 'custom' : 'inherit'}
+            options={[
+              { value: 'inherit', label: t('summarizer.mode.inherit') },
+              { value: 'custom', label: t('summarizer.mode.custom') },
+            ]}
+            onChange={(val) => { edit('summarizer.mode', val) }}
+          />
+          <p className={css.hint}>{t('summarizer.mode.hint')}</p>
+        </div>
+
+        <SettingsValueField
+          id="status-monitor-summarizer-provider"
+          label={t('summarizer.provider.label')}
+          hint={t('summarizer.provider.hint')}
+          overriddenLabel={t('overridden')}
+          resetLabel={t('reset')}
+          invalidLabel={t('invalidNumber')}
+          disabled={!state.writable}
+          {...state['summarizer.provider']}
+          onEdit={(text) => { edit('summarizer.provider', text) }}
+          onReset={() => { resetField('summarizer.provider') }}
+        />
+
+        <SettingsValueField
+          id="status-monitor-summarizer-model"
+          label={t('summarizer.model.label')}
+          hint={t('summarizer.model.hint')}
+          overriddenLabel={t('overridden')}
+          resetLabel={t('reset')}
+          invalidLabel={t('invalidNumber')}
+          disabled={!state.writable}
+          {...state['summarizer.model']}
+          onEdit={(text) => { edit('summarizer.model', text) }}
+          onReset={() => { resetField('summarizer.model') }}
+        />
+      </div>
+
+      {/* 3. Presentation Section */}
+      <div className={css.section} data-testid="section-presentation">
+        <h3 className={css.sectionTitle}>{t('section.presentation')}</h3>
+
+        <div className={css.field}>
+          <div className={css.head}>
+            <div className={css.labelGroup}>
+              <Checkbox
+                checked={state['presentation.showToolBadges'].text === 'true'}
+                disabled={!state.writable}
+                label={t('presentation.showToolBadges.label')}
+                onChange={(checked) => { edit('presentation.showToolBadges', checked ? 'true' : 'false') }}
+              />
+            </div>
+            {state['presentation.showToolBadges'].overridden ? (
+              <span className={css.badges}>
+                <Tag tone="neutral">{t('overridden')}</Tag>
+                <button
+                  type="button"
+                  className={css.reset}
+                  disabled={!state.writable}
+                  onClick={() => { resetField('presentation.showToolBadges') }}
+                >
+                  {t('reset')}
+                </button>
+              </span>
+            ) : null}
+          </div>
+          <p className={css.hint}>{t('presentation.showToolBadges.hint')}</p>
+        </div>
+
+        <SettingsValueField
+          id="status-monitor-max-tokens"
+          label={t('presentation.maxTokens.label')}
+          hint={t('presentation.maxTokens.hint')}
+          overriddenLabel={t('overridden')}
+          resetLabel={t('reset')}
+          invalidLabel={t('invalidNumber')}
+          numeric
+          disabled={!state.writable}
+          {...state['presentation.maxTokens']}
+          onEdit={(text) => { edit('presentation.maxTokens', text) }}
+          onReset={() => { resetField('presentation.maxTokens') }}
+        />
+      </div>
+    </SettingsForm>
+  )
+}
