@@ -63,6 +63,7 @@ export function StatusMonitorSettingsCard(props: StatusMonitorSettingsCardProps)
   )
 
   const state: StatusMonitorSettingsCardState = hookState ?? storeState
+  const isInherit = state['summarizer.mode'].text !== 'custom'
 
   const save = props.save ?? (() => { void activeController.save() })
   const discard = props.discard ?? (() => { activeController.discard() })
@@ -178,12 +179,13 @@ export function StatusMonitorSettingsCard(props: StatusMonitorSettingsCardProps)
         <SettingsValueField
           id="status-monitor-summarizer-provider"
           label={t('summarizer.provider.label')}
-          hint={t('summarizer.provider.hint')}
+          hint={isInherit ? `${t('summarizer.provider.hint')} (${t('summarizer.mode.inherit')})` : t('summarizer.provider.hint')}
+          placeholder={isInherit ? t('summarizer.mode.inherit') : ''}
           overriddenLabel={t('overridden')}
           resetLabel={t('reset')}
           invalidLabel={t('invalidNumber')}
-          disabled={!state.writable}
           {...state['summarizer.provider']}
+          disabled={!state.writable || isInherit}
           onEdit={(text) => { edit('summarizer.provider', text) }}
           onReset={() => { resetField('summarizer.provider') }}
         />
@@ -191,12 +193,13 @@ export function StatusMonitorSettingsCard(props: StatusMonitorSettingsCardProps)
         <SettingsValueField
           id="status-monitor-summarizer-model"
           label={t('summarizer.model.label')}
-          hint={t('summarizer.model.hint')}
+          hint={isInherit ? `${t('summarizer.model.hint')} (${t('summarizer.mode.inherit')})` : t('summarizer.model.hint')}
+          placeholder={isInherit ? t('summarizer.mode.inherit') : ''}
           overriddenLabel={t('overridden')}
           resetLabel={t('reset')}
           invalidLabel={t('invalidNumber')}
-          disabled={!state.writable}
           {...state['summarizer.model']}
+          disabled={!state.writable || isInherit}
           onEdit={(text) => { edit('summarizer.model', text) }}
           onReset={() => { resetField('summarizer.model') }}
         />

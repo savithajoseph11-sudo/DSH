@@ -1,8 +1,10 @@
 import { describe, expect, it, vi } from 'vitest'
 import { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import AgentLoop from '@deepseek-ai/dsh-agent-loop'
+import { mountAgentLoopTestDependencies } from '@deepseek-ai/dsh-agent-loop-testkit'
 import { Session, SessionId, SessionStore } from '@deepseek-ai/dsh-session'
-import { createUserMessage, ToolCallId } from '@deepseek-ai/dsh-llm'
+import { createUserMessage, LlmAdapter, ToolCallId, type GenerateOptions, type StreamChunk } from '@deepseek-ai/dsh-llm'
 import type { ToolDispatchExecution, ToolExecution, ToolExecutionResult } from '@deepseek-ai/dsh-tools'
 import * as AgentStatusMonitor from '../src/index.ts'
 import {
@@ -456,6 +458,70 @@ describe('Context Isolation Invariant', () => {
     expect(serialized).not.toContain('card-1')
     expect(serialized).not.toContain('Scaffolded package')
     expect(serialized).not.toContain('Running test suite')
+  })
+
+  it('agent/status-card events NEVER surface in agent-loop LLM requests', async () => {
+    const recordedRequests: GenerateOptions[] = []
+    class RecordingAdapter extends LlmAdapter {
+      override async *stream(options: GenerateOptions): AsyncIterable<StreamChunk> {
+        recordedRequests.push(options)
+        yield { type: 'block-start', index: 0, blockType: 'text' }
+        yield { type: 'text-delta', index: 0, text: 'Agent response' }
+        yield { type: 'block-end', index: 0, block: { type: 'text', text: 'Agent response' } }
+        yield { type: 'finish', reason: { kind: 'stop' } }
+      }
+    }
+
+    const ctx = new Context()
+    try {
+      await mountAgentLoopTestDependencies(ctx)
+      await ctx.plugin(AgentLoop, { agents: [] })
+      ctx.llm.registerAdapter(['mock-provider'], new RecordingAdapter())
+
+      const agent = await ctx.agentLoop.create(SessionId('isolation-loop-test'), {
+        provider: 'mock-provider',
+        model: 'mock-model',
+      })
+
+      // Append an agent status card event to the agent session before/between user requests
+      const statusPayload: StatusCardPayload = {
+        cardId: 'card-isolated-99',
+        turn: 1,
+        step: 1,
+        createdAt: Date.now(),
+        elapsedSeconds: 20,
+        triggerReason: 'step_threshold',
+        summary: {
+          accomplished: ['SECRET_ISOLATED_ACCOMPLISHED'],
+          inProgress: 'SECRET_ISOLATED_IN_PROGRESS',
+        },
+        activeOperation: 'bash: pnpm test',
+        metrics: {
+          stepsCompleted: 8,
+          toolsUsed: { bash: 2 },
+        },
+      }
+      agent.session.append('agent/status-card', statusPayload)
+
+      // Send user prompt through the production agent loop
+      agent.followup(createUserMessage({
+        content: [{ type: 'text', text: 'Legitimate user prompt' }],
+        source: { kind: 'user' },
+      }))
+      await agent.whenIdle()
+
+      expect(recordedRequests.length).toBeGreaterThan(0)
+      for (const req of recordedRequests) {
+        const messagesJson = JSON.stringify(req.messages)
+        expect(messagesJson).not.toContain('card-isolated-99')
+        expect(messagesJson).not.toContain('SECRET_ISOLATED_ACCOMPLISHED')
+        expect(messagesJson).not.toContain('SECRET_ISOLATED_IN_PROGRESS')
+        expect(messagesJson).not.toContain('agent/status-card')
+        expect(messagesJson).toContain('Legitimate user prompt')
+      }
+    } finally {
+      await ctx.fiber.dispose()
+    }
   })
 })
 

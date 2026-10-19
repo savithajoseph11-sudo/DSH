@@ -116,7 +116,15 @@ export const StatusCardView = memo(function StatusCardView(props: StatusCardView
         <div
           className={css.collapsedPreview}
           data-testid="collapsed-preview"
+          role="button"
+          tabIndex={0}
           onClick={() => { setExpanded(true) }}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault()
+              setExpanded(true)
+            }
+          }}
         >
           <span className={css.inProgressIcon}>❯ </span>
           {data.summary.inProgress}
@@ -133,7 +141,7 @@ export const StatusCardView = memo(function StatusCardView(props: StatusCardView
               </div>
               <ul className={css.accomplishedList}>
                 {data.summary.accomplished.map((item, idx) => (
-                  <li key={idx} className={css.accomplishedItem}>
+                  <li key={`${idx}-${item}`} className={css.accomplishedItem}>
                     {item}
                   </li>
                 ))}

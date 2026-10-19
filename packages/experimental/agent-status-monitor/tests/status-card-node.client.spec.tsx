@@ -244,15 +244,31 @@ describe('StatusCardView component', () => {
     expect(card.getAttribute('data-expanded')).toBe('false')
     expect(screen.queryByText('Scanned workspace structure')).toBeNull()
 
-    // Shows collapsed preview with in-progress text
+    // Shows collapsed preview with in-progress text and accessible button semantics
     const preview = screen.getByTestId('collapsed-preview')
     expect(preview).toBeTruthy()
+    expect(preview.getAttribute('role')).toBe('button')
+    expect(preview.getAttribute('tabindex')).toBe('0')
     expect(preview.textContent).toContain('Running comprehensive test suite')
 
     // Click preview to re-expand
     fireEvent.click(preview)
     expect(card.getAttribute('data-expanded')).toBe('true')
     expect(screen.getByText('Scanned workspace structure')).toBeTruthy()
+
+    // Collapse again and re-expand via Enter key
+    fireEvent.click(toggleBtn)
+    expect(card.getAttribute('data-expanded')).toBe('false')
+    const previewAfterCollapse = screen.getByTestId('collapsed-preview')
+    fireEvent.keyDown(previewAfterCollapse, { key: 'Enter' })
+    expect(card.getAttribute('data-expanded')).toBe('true')
+
+    // Collapse again and re-expand via Space key
+    fireEvent.click(toggleBtn)
+    expect(card.getAttribute('data-expanded')).toBe('false')
+    const previewAfterCollapse2 = screen.getByTestId('collapsed-preview')
+    fireEvent.keyDown(previewAfterCollapse2, { key: ' ' })
+    expect(card.getAttribute('data-expanded')).toBe('true')
   })
 })
 

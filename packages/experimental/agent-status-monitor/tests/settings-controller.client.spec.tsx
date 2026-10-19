@@ -388,6 +388,23 @@ describe('StatusMonitorSettingsCard Component', () => {
 
     const maxTokensInput = screen.getByLabelText(settingsEn['presentation.maxTokens.label']) as HTMLInputElement
     expect(maxTokensInput.value).toBe('150')
+
+    // Provider and model fields disabled in inherit mode
+    const providerInput = screen.getByLabelText(settingsEn['summarizer.provider.label']) as HTMLInputElement
+    const modelInput = screen.getByLabelText(settingsEn['summarizer.model.label']) as HTMLInputElement
+    expect(providerInput.disabled).toBe(true)
+    expect(modelInput.disabled).toBe(true)
+  })
+
+  it('enables provider and model fields when summarizer mode is custom', () => {
+    const controller = new StatusMonitorSettingsController()
+    controller.edit('summarizer.mode', 'custom')
+    render(<StatusMonitorSettingsCard controller={controller} />)
+
+    const providerInput = screen.getByLabelText(settingsEn['summarizer.provider.label']) as HTMLInputElement
+    const modelInput = screen.getByLabelText(settingsEn['summarizer.model.label']) as HTMLInputElement
+    expect(providerInput.disabled).toBe(false)
+    expect(modelInput.disabled).toBe(false)
   })
 
   it('allows editing fields and stages changes', () => {
