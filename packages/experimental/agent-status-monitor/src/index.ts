@@ -1,0 +1,204 @@
+import type { Context } from '@deepseek-ai/cordis'
+import type { Agent } from '@deepseek-ai/dsh-agent'
+import type { Session } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-tools'
+import { ActivityCollector, type CollectorSnapshot } from './collector.ts'
+import { generateStatusSummary } from './summarizer.ts'
+import { TriggerEngine } from './trigger-engine.ts'
+import {
+  type AgentStatusMonitorConfig,
+  AgentStatusMonitorConfigSchema,
+  type ResolvedAgentStatusMonitorConfig,
+  type StatusCardPayload,
+  type StatusCardTriggerReason,
+  type TodoItemSnapshot,
+} from './types.ts'
+
+export * from './collector.ts'
+export * from './summarizer.ts'
+export * from './trigger-engine.ts'
+export * from './types.ts'
+
+export const name = 'agent-status-monitor'
+export const Config = AgentStatusMonitorConfigSchema
+export const inject: string[] = []
+
+/** Resolves partial configuration with full fallback defaults. */
+function resolveConfig(config: AgentStatusMonitorConfig = {}): ResolvedAgentStatusMonitorConfig {
+  const summarizer = config.summarizer ?? {}
+  const triggers = config.triggers ?? {}
+  const presentation = config.presentation ?? {}
+
+  return {
+    triggers: {
+      intervalMinutes: triggers.intervalMinutes ?? 5,
+      cooldownSeconds: triggers.cooldownSeconds ?? 90,
+      stepThreshold: triggers.stepThreshold ?? 8,
+      longToolThresholdSeconds: triggers.longToolThresholdSeconds ?? 90,
+    },
+    summarizer: {
+      mode: summarizer.mode ?? 'inherit',
+      ...(summarizer.provider !== undefined ? { provider: summarizer.provider } : {}),
+      ...(summarizer.model !== undefined ? { model: summarizer.model } : {}),
+    },
+    presentation: {
+      showToolBadges: presentation.showToolBadges ?? true,
+      maxTokens: presentation.maxTokens ?? 300,
+    },
+  }
+}
+
+/** Active monitoring state per session. */
+interface MonitoredSession {
+  session: Session
+  collector: ActivityCollector
+  agent?: Agent | undefined
+  generating: boolean
+}
+
+/**
+ * Host entry point for Agent Activity Status Monitor.
+ */
+export function apply(ctx: Context, inputConfig: AgentStatusMonitorConfig = {}): void {
+  const resolvedConfig = resolveConfig(inputConfig)
+  const triggerEngine = new TriggerEngine(resolvedConfig.triggers)
+  const sessionMap = new Map<string, MonitoredSession>()
+
+  function getOrCreateSession(session: Session, agent?: Agent): MonitoredSession {
+    let entry = sessionMap.get(session.id)
+    if (entry === undefined) {
+      entry = {
+        session,
+        collector: new ActivityCollector(),
+        agent,
+        generating: false,
+      }
+      sessionMap.set(session.id, entry)
+    } else if (agent !== undefined && entry.agent === undefined) {
+      entry.agent = agent
+    }
+    return entry
+  }
+
+  async function emitCard(entry: MonitoredSession, reason: StatusCardTriggerReason): Promise<StatusCardPayload | undefined> {
+    if (entry.generating) return undefined
+    entry.generating = true
+
+    try {
+      const now = Date.now()
+      const snapshot: CollectorSnapshot = entry.collector.getSnapshot(now)
+      const { summary, activeOperation } = await generateStatusSummary({
+        snapshot,
+        config: resolvedConfig,
+        reason,
+        ctx,
+        agent: entry.agent,
+      })
+
+      const payload: StatusCardPayload = {
+        cardId: `card-${now}-${Math.random().toString(36).slice(2, 8)}`,
+        turn: entry.collector.turn,
+        step: entry.collector.step,
+        createdAt: now,
+        elapsedSeconds: Math.max(0, Math.floor((now - entry.collector.turnStartTime) / 1000)),
+        triggerReason: reason,
+        summary,
+        ...(activeOperation !== undefined ? { activeOperation } : {}),
+        metrics: entry.collector.getMetrics(),
+      }
+
+      entry.session.append('agent/status-card', payload)
+      entry.collector.markCardEmitted(reason, now)
+      return payload
+    } catch (err) {
+      ctx.logger.warn('agent-status-monitor: failed to emit status card:', err)
+      return undefined
+    } finally {
+      entry.generating = false
+    }
+  }
+
+  // 1. Tool execution start hook
+  ctx.on('tools/execute', async (exec, next) => {
+    const session = exec.agent?.session
+    if (session !== undefined) {
+      const entry = getOrCreateSession(session, exec.agent)
+      const id = String(exec.token)
+      entry.collector.onToolStart(id, exec.name, exec.arguments as Record<string, unknown> | undefined)
+    }
+    return next()
+  })
+
+  // 2. Tool result outcome hook
+  ctx.on('tools/result', (exec, result) => {
+    const session = exec.agent?.session
+    if (session !== undefined) {
+      const entry = getOrCreateSession(session, exec.agent)
+      const id = String(exec.token)
+      entry.collector.onToolResult(id, exec.name, result.isError)
+    }
+  })
+
+  // 3. Session lifecycle and progress events
+  ctx.on('session/event', (session, event) => {
+    const entry = getOrCreateSession(session)
+    const time = event.time
+
+    switch (event.type) {
+      case 'turn/start':
+        entry.collector.onTurnStart(event.data.turn, time)
+        break
+      case 'turn/end':
+        entry.collector.onTurnEnd(event.data.turn, (event.data as { reason?: unknown }).reason, time)
+        break
+      case 'step/start':
+        entry.collector.onStepStart(event.data.turn, event.data.step, time)
+        break
+      case 'step/end': {
+        entry.collector.onStepEnd(event.data.turn, event.data.step, time)
+        // Check for step burst trigger
+        const trigger = triggerEngine.evaluate(entry.collector.getSnapshot(time), time)
+        if (trigger.shouldTrigger && trigger.reason !== undefined) {
+          void emitCard(entry, trigger.reason)
+        }
+        break
+      }
+      case 'todo/write': {
+        const rawTodos = (event.data as { todos?: readonly { content: string; status: 'pending' | 'in_progress' | 'completed' }[] }).todos ?? []
+        const todos: TodoItemSnapshot[] = rawTodos.map(t => ({
+          content: t.content,
+          status: t.status,
+        }))
+        const { milestoneTriggered } = entry.collector.onTodoUpdate(todos, time)
+        if (milestoneTriggered) {
+          const trigger = triggerEngine.evaluate(entry.collector.getSnapshot(time), time, { isMilestone: true })
+          if (trigger.shouldTrigger && trigger.reason !== undefined) {
+            void emitCard(entry, trigger.reason)
+          }
+        }
+        break
+      }
+      default:
+        break
+    }
+  })
+
+  // 4. Watchdog timer for periodic interval and long-running tools
+  const watchdogTimer = setInterval(() => {
+    const now = Date.now()
+    for (const entry of sessionMap.values()) {
+      if (entry.generating) continue
+      const snapshot = entry.collector.getSnapshot(now)
+      const trigger = triggerEngine.evaluate(snapshot, now)
+      if (trigger.shouldTrigger && trigger.reason !== undefined) {
+        void emitCard(entry, trigger.reason)
+      }
+    }
+  }, 5000)
+
+  // Clean up on fiber disposal
+  ctx.effect(() => () => {
+    clearInterval(watchdogTimer)
+    sessionMap.clear()
+  }, 'agent-status-monitor cleanup')
+}

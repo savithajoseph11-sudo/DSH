@@ -1,0 +1,3 @@
+- insert:
+    - id: agent-status-monitor
+      name: '@deepseek-ai/dsh-experimental-agent-status-monitor'
