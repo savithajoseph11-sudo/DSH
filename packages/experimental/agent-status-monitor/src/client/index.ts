@@ -8,6 +8,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { StatusCardView } from './StatusCardView.tsx'
 import { StatusMonitorSettingsCard } from './StatusMonitorSettingsCard.tsx'
+import { StatusTriggerPill } from './StatusTriggerPill.tsx'
 import {
   en,
   NS,
@@ -29,6 +30,7 @@ export * from './status-card-node.ts'
 export * from './StatusCardView.tsx'
 export * from './settings-controller.ts'
 export * from './StatusMonitorSettingsCard.tsx'
+export * from './StatusTriggerPill.tsx'
 
 /** Required services for Definition, keyed renderer, copy, and settings forms. */
 export const inject = ['uiConversation', 'slots', 'locale', 'configForms']
@@ -56,6 +58,33 @@ export function apply(ctx: ClientContext): void {
     locale: NS,
   }, StatusCardView))
 
+  ctx.slots.inject('conversation.composer.dock', () => ctx.slots.register({
+    name: 'conversation.composer.dock',
+    id: 'agent-status-trigger',
+    order: 10,
+    locale: NS,
+    inject: (sessionId: string) => ({
+      triggerStatus: async () => {
+        const remote = (ctx as unknown as {
+          remote?: {
+            commands?: {
+              execute?: (id: string, cmd: string, args: unknown[]) => Promise<{
+                ok: boolean
+                error?: { message: string; code: string }
+              }>
+            }
+          }
+        }).remote
+        if (remote?.commands?.execute) {
+          const res = await remote.commands.execute(sessionId, '/status', [])
+          if (!res.ok) return `${res.error?.message} (${res.error?.code})`
+          return null
+        }
+        return null
+      },
+    }),
+  }, StatusTriggerPill))
+
   const t = ctx.locale.bind(SETTINGS_NS)
   const card = new StatusMonitorSettingsController(ctx.configForms.get(AGENT_STATUS_MONITOR_NS))
   ctx.effect(() => () => { card.dispose() }, 'agent-status-monitor: form subscription')
@@ -79,9 +108,19 @@ export function apply(ctx: ClientContext): void {
       inject: () => card.inject(),
     }, StatusMonitorSettingsCard))
 
+    const offTab = ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register({
+      name: 'settings.plugins.tab',
+      id: AGENT_STATUS_MONITOR_NS,
+      order: 25,
+      label: () => t('title'),
+      locale: SETTINGS_NS,
+      inject: () => card.inject(),
+    }, StatusMonitorSettingsCard))
+
     return () => {
       offSection()
       offPlugin()
+      offTab()
     }
   }), 'agent-status-monitor: settings pages')
 }

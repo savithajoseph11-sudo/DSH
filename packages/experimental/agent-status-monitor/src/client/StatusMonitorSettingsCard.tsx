@@ -25,6 +25,7 @@ import css from './StatusMonitorSettingsCard.module.css'
 export type StatusMonitorSettingsCardProps =
   Partial<PropsRuntime<'plugins.item'>>
   & Partial<PropsRuntime<'settings.section'>>
+  & Partial<PropsRuntime<'settings.plugins.tab'>>
   & Partial<PropsLocale<'settings.agentStatusMonitor'>>
   & Partial<InjectFace<StatusMonitorSettingsCardFace>>
   & {

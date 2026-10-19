@@ -1,0 +1,72 @@
+/* Status trigger pill button inside conversation.composer.dock */
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  box-sizing: border-box;
+  height: 24px;
+  padding: 2px 8px;
+  border: none;
+  border-radius: 999px;
+  corner-shape: round;
+  background: var(--dsw-alias-control-subtle-bg, transparent);
+  color: var(--dsw-alias-control-subtle-color, var(--dsw-alias-label-secondary));
+  font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
+  line-height: calc(20px + var(--dsh-content-font-delta-secondary, 0px));
+  font-family: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  white-space: nowrap;
+  user-select: none;
+  transition: background-color 150ms ease, color 150ms ease;
+}
+
+.pill:hover:not(:disabled) {
+  background: var(--dsw-alias-control-subtle-hover, var(--dsw-alias-interactive-bg-hover));
+  color: var(--dsw-alias-label-primary);
+}
+
+.pill:active:not(:disabled) {
+  background: var(--dsw-alias-control-subtle-active, var(--dsw-alias-interactive-bg-active));
+  color: var(--dsw-alias-label-primary);
+}
+
+.pill:focus-visible {
+  outline: var(
+    --dsw-alias-focus-ring,
+    var(--dsw-focus-ring-width, 2px) solid var(--dsw-focus-ring-color, var(--dsw-alias-state-business-primary))
+  );
+  outline-offset: 1px;
+}
+
+.pill:disabled {
+  cursor: default;
+  opacity: 0.6;
+}
+
+.icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.icon svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+}
+
+.label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--dsw-alias-label-secondary);
+}
+
+.pill:hover:not(:disabled) .label {
+  color: var(--dsw-alias-label-primary);
+}

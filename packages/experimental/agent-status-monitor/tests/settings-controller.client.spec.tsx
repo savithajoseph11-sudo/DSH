@@ -21,9 +21,13 @@ import {
 import { StatusMonitorSettingsCard } from '../src/client/StatusMonitorSettingsCard.tsx'
 import {
   apply,
+  en,
   inject,
+  NS,
+  ru,
   settingsEn,
   settingsRu,
+  StatusTriggerPill,
 } from '../src/client/index.ts'
 import {
   DEFAULT_SUMMARIZER_SYSTEM_PROMPT,
@@ -554,12 +558,77 @@ describe('StatusMonitorSettingsCard Component', () => {
   })
 })
 
+describe('StatusTriggerPill Component', () => {
+  it('renders with default English label and tooltip', () => {
+    render(<StatusTriggerPill />)
+    const button = screen.getByRole('button', { name: en['dock.status'] })
+    expect(button).toBeTruthy()
+    expect(button.getAttribute('title')).toBe(en['dock.triggerTooltip'])
+    expect(button.getAttribute('data-composer-stat')).toBe('agent-status-trigger')
+  })
+
+  it('renders localized Russian text', () => {
+    const t = (key: keyof typeof ru) => ru[key]
+    render(<StatusTriggerPill t={t} />)
+    const button = screen.getByRole('button', { name: ru['dock.status'] })
+    expect(button).toBeTruthy()
+    expect(button.getAttribute('title')).toBe(ru['dock.triggerTooltip'])
+  })
+
+  it('invokes triggerStatus callback on click', async () => {
+    const triggerStatus = vi.fn().mockResolvedValue(null)
+    render(<StatusTriggerPill triggerStatus={triggerStatus} />)
+
+    const button = screen.getByRole('button', { name: en['dock.status'] })
+    fireEvent.click(button)
+
+    expect(triggerStatus).toHaveBeenCalledTimes(1)
+  })
+
+  it('displays loading state and disables interaction', async () => {
+    let resolveTrigger: () => void = () => {}
+    const triggerPromise = new Promise<void>((resolve) => {
+      resolveTrigger = resolve
+    })
+    const triggerStatus = vi.fn().mockReturnValue(triggerPromise)
+
+    render(<StatusTriggerPill triggerStatus={triggerStatus} />)
+
+    const button = screen.getByRole('button', { name: en['dock.status'] })
+    fireEvent.click(button)
+
+    // Button should now show triggering text and be disabled
+    expect(screen.getByRole('button', { name: en['dock.triggering'] })).toBeTruthy()
+    expect((screen.getByRole('button', { name: en['dock.triggering'] }) as HTMLButtonElement).disabled).toBe(true)
+
+    // Clicking while loading should not trigger another call
+    fireEvent.click(screen.getByRole('button', { name: en['dock.triggering'] }))
+    expect(triggerStatus).toHaveBeenCalledTimes(1)
+
+    // Resolve trigger
+    resolveTrigger()
+    await triggerPromise
+
+    // Wait for button to restore
+    await vi.waitFor(() => {
+      expect(screen.getByRole('button', { name: en['dock.status'] })).toBeTruthy()
+    })
+  })
+
+  it('respects external loading prop', () => {
+    render(<StatusTriggerPill loading={true} />)
+    const button = screen.getByRole('button', { name: en['dock.triggering'] })
+    expect(button).toBeTruthy()
+    expect((button as HTMLButtonElement).disabled).toBe(true)
+  })
+})
+
 describe('Client Plugin Registration (apply)', () => {
   it('declares expected inject services', () => {
     expect(inject).toEqual(['uiConversation', 'slots', 'locale', 'configForms'])
   })
 
-  it('registers settings.section and plugins.item while served by configForms', async () => {
+  it('registers settings.section, plugins.item, settings.plugins.tab, and conversation.composer.dock', async () => {
     const ctx = new Context()
     await ctx.plugin(SlotRegistry).await()
     const locale = new LocaleRuntime(ctx)
@@ -572,13 +641,22 @@ describe('Client Plugin Registration (apply)', () => {
       children: {
         'settings.section': { kind: 'list', scope: 'root' },
         'plugins.item': { kind: 'list', scope: 'root' },
+        'settings.plugins.tab': { kind: 'list', scope: 'root' },
         'conversation.chat.node': { kind: 'keyed', scope: 'session' },
+        'conversation.composer.dock': { kind: 'list', scope: 'session' },
       },
     } as never, () => null)
 
     ctx.provide('uiConversation', {
       events: {
         register: vi.fn(),
+      },
+    } as never)
+
+    const executeMock = vi.fn().mockResolvedValue({ ok: true })
+    ctx.provide('remote', {
+      commands: {
+        execute: executeMock,
       },
     } as never)
 
@@ -601,7 +679,7 @@ describe('Client Plugin Registration (apply)', () => {
 
     await ctx.plugin({ inject, apply }).await()
 
-    // Both slots should be registered
+    // 1. settings.section registration
     const sectionEntries = slots.entries('settings.section')
     expect(sectionEntries).toHaveLength(1)
     const section = sectionEntries[0]!
@@ -613,6 +691,7 @@ describe('Client Plugin Registration (apply)', () => {
     const sectionFace = (section.inject as () => Pick<StatusMonitorSettingsCardFace, 'hooks'>)()
     expect(Object.keys(sectionFace.hooks)).toEqual(['statusMonitorSettings'])
 
+    // 2. plugins.item registration
     const pluginEntries = slots.entries('plugins.item')
     expect(pluginEntries).toHaveLength(1)
     const plugin = pluginEntries[0]!
@@ -624,9 +703,51 @@ describe('Client Plugin Registration (apply)', () => {
     const pluginFace = (plugin.inject as () => Pick<StatusMonitorSettingsCardFace, 'hooks'>)()
     expect(Object.keys(pluginFace.hooks)).toEqual(['statusMonitorSettings'])
 
+    // 3. settings.plugins.tab registration
+    const tabEntries = slots.entries('settings.plugins.tab')
+    expect(tabEntries).toHaveLength(1)
+    const tab = tabEntries[0]!
+    expect(tab.options).toMatchObject({
+      id: AGENT_STATUS_MONITOR_NS,
+      order: 25,
+    })
+    expect(tab.component).toBe(StatusMonitorSettingsCard)
+    expect(resolveSlotLabel(tab.options.label)).toBe('Agent Status Monitor')
+    const tabFace = (tab.inject as () => Pick<StatusMonitorSettingsCardFace, 'hooks'>)()
+    expect(Object.keys(tabFace.hooks)).toEqual(['statusMonitorSettings'])
+
+    // 4. conversation.composer.dock registration
+    const dockEntries = slots.entries('conversation.composer.dock')
+    expect(dockEntries).toHaveLength(1)
+    const dock = dockEntries[0]!
+    expect(dock.options).toMatchObject({
+      id: 'agent-status-trigger',
+      order: 10,
+    })
+    expect(dock.locale).toBe(NS)
+    expect(dock.component).toBe(StatusTriggerPill)
+
+    // 5. inject(sessionId) invokes remote.commands.execute
+    const dockFace = (dock.inject as (sessionId: string) => { triggerStatus: () => Promise<string | null> })('test-session-42')
+    expect(typeof dockFace.triggerStatus).toBe('function')
+
+    // Successful execution
+    const resSuccess = await dockFace.triggerStatus()
+    expect(resSuccess).toBeNull()
+    expect(executeMock).toHaveBeenCalledWith('test-session-42', '/status', [])
+
+    // Failure execution
+    executeMock.mockResolvedValueOnce({
+      ok: false,
+      error: { message: 'Agent busy', code: 'BUSY' },
+    })
+    const resFail = await dockFace.triggerStatus()
+    expect(resFail).toBe('Agent busy (BUSY)')
+
     // When withdrawn
     if (activeDisposer) activeDisposer()
     expect(slots.entries('settings.section')).toHaveLength(0)
     expect(slots.entries('plugins.item')).toHaveLength(0)
+    expect(slots.entries('settings.plugins.tab')).toHaveLength(0)
   })
 })

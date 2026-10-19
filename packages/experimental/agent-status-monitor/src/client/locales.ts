@@ -33,6 +33,9 @@ export const zh = {
   'meta.step': '步骤: {step}',
   'meta.elapsed': '耗时: {elapsed}',
   'meta.tokens': 'Token: {tokens}',
+  'dock.status': '状态',
+  'dock.triggerTooltip': '/status',
+  'dock.triggering': '生成中…',
 }
 
 /** Union of this namespace's dictionary keys. */
@@ -63,6 +66,9 @@ export const en: Record<StatusCardKey, string> = {
   'meta.step': 'Step: {step}',
   'meta.elapsed': 'Elapsed: {elapsed}',
   'meta.tokens': 'Tokens: {tokens}',
+  'dock.status': 'Status',
+  'dock.triggerTooltip': '/status',
+  'dock.triggering': 'Generating…',
 }
 
 /** Russian dictionary. */
@@ -90,6 +96,9 @@ export const ru: Record<StatusCardKey, string> = {
   'meta.step': 'Шаг: {step}',
   'meta.elapsed': 'Время: {elapsed}',
   'meta.tokens': 'Токены: {tokens}',
+  'dock.status': 'Статус',
+  'dock.triggerTooltip': '/status',
+  'dock.triggering': 'Создание…',
 }
 
 /** Settings Simplified Chinese dictionary. */
