@@ -16,13 +16,16 @@ import {
   TriggerEngine,
 } from '../src/trigger-engine.ts'
 import {
+  formatPromptForLlm,
   generateHeuristicSummary,
   generateStatusSummary,
+  getLanguageInstruction,
 } from '../src/summarizer.ts'
-import type {
-  ResolvedAgentStatusMonitorConfig,
-  StatusCardPayload,
-  TriggersConfig,
+import {
+  DEFAULT_SUMMARIZER_SYSTEM_PROMPT,
+  type ResolvedAgentStatusMonitorConfig,
+  type StatusCardPayload,
+  type TriggersConfig,
 } from '../src/types.ts'
 
 const DEFAULT_TRIGGERS: TriggersConfig = {
@@ -345,6 +348,41 @@ describe('TriggerEngine & evaluateTriggerCondition', () => {
     const toolRes = engine.evaluate(snapshot, now)
     expect(toolRes.reason).toBe('long_tool')
   })
+
+  it('suppresses all automatic triggers when mode is on_demand', () => {
+    const onDemandEngine = new TriggerEngine({
+      ...DEFAULT_TRIGGERS,
+      mode: 'on_demand',
+    })
+
+    const collector = new ActivityCollector({ startTime: 0 })
+    collector.onTurnStart(1, 0)
+
+    // 1. Step burst would normally trigger (8 steps)
+    for (let i = 1; i <= 8; i++) {
+      collector.onStepEnd(1, i, i * 1000)
+    }
+    let snapshot = collector.getSnapshot(8_000)
+    expect(onDemandEngine.evaluate(snapshot, 8_000).shouldTrigger).toBe(false)
+
+    // 2. Long running tool would normally trigger (running for 100s > 90s threshold)
+    collector.onToolStart('c1', 'bash', { command: 'slow-cmd' }, 10_000)
+    snapshot = collector.getSnapshot(120_000)
+    expect(onDemandEngine.evaluate(snapshot, 120_000).shouldTrigger).toBe(false)
+
+    // 3. Milestone would normally trigger
+    expect(onDemandEngine.evaluate(snapshot, 120_000, { isMilestone: true }).shouldTrigger).toBe(false)
+
+    // 4. Watchdog timer would normally trigger (6 minutes elapsed > 5m threshold)
+    snapshot = collector.getSnapshot(360_000)
+    expect(onDemandEngine.evaluate(snapshot, 360_000).shouldTrigger).toBe(false)
+
+    // 5. Dynamic config update to on_demand suppresses future triggers
+    const dynamicEngine = new TriggerEngine({ ...DEFAULT_TRIGGERS, mode: 'auto' })
+    expect(dynamicEngine.evaluate(snapshot, 360_000).shouldTrigger).toBe(true)
+    dynamicEngine.updateConfig({ mode: 'on_demand' })
+    expect(dynamicEngine.evaluate(snapshot, 360_000).shouldTrigger).toBe(false)
+  })
 })
 
 describe('generateHeuristicSummary', () => {
@@ -527,11 +565,16 @@ describe('Context Isolation Invariant', () => {
 
 describe('generateStatusSummary with LLM streaming and fallbacks', () => {
   const testConfig: ResolvedAgentStatusMonitorConfig = {
-    triggers: DEFAULT_TRIGGERS,
+    triggers: {
+      ...DEFAULT_TRIGGERS,
+      mode: 'auto',
+    },
     summarizer: {
       mode: 'custom',
       provider: 'test-provider',
       model: 'test-model',
+      language: 'auto',
+      systemPrompt: DEFAULT_SUMMARIZER_SYSTEM_PROMPT,
     },
     presentation: {
       showToolBadges: true,
@@ -694,6 +737,167 @@ describe('generateStatusSummary with LLM streaming and fallbacks', () => {
 
     expect(result.summary).toEqual(heuristic.summary)
   })
+
+  it('captures token usage from BlockAssembler and returns tokenUsage in SummaryResult', async () => {
+    const snapshot = createTestSnapshot()
+    const mockLlm = {
+      stream: vi.fn(async function* () {
+        yield {
+          type: 'text-delta',
+          index: 0,
+          text: JSON.stringify({
+            accomplished: ['Task 1 completed'],
+            inProgress: 'Working on Task 2',
+          }),
+        }
+        yield {
+          type: 'usage',
+          usage: {
+            inputTokens: 142,
+            outputTokens: 58,
+            totalTokens: 200,
+          },
+        }
+      }),
+    }
+
+    const mockCtx = {
+      get: (service: string) => (service === 'llm' ? mockLlm : undefined),
+    } as unknown as Context
+
+    const result = await generateStatusSummary({
+      snapshot,
+      config: testConfig,
+      reason: 'step_threshold',
+      ctx: mockCtx,
+    })
+
+    expect(result.summary.accomplished).toEqual(['Task 1 completed'])
+    expect(result.summary.inProgress).toBe('Working on Task 2')
+    expect(result.tokenUsage).toEqual({
+      inputTokens: 142,
+      outputTokens: 58,
+      totalTokens: 200,
+      isHeuristic: false,
+    })
+  })
+
+  it('provides heuristic token usage with isHeuristic: true on heuristic fallback', () => {
+    const collector = new ActivityCollector()
+    const snapshot = collector.getSnapshot()
+    const result = generateHeuristicSummary(snapshot, 'timer')
+
+    expect(result.tokenUsage).toEqual({
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      isHeuristic: true,
+    })
+  })
+
+  it('injects language instructions into the prompt when language is specified', async () => {
+    const snapshot = createTestSnapshot()
+    let capturedOptions: GenerateOptions | undefined
+
+    const mockLlm = {
+      stream: vi.fn(async function* (options: GenerateOptions) {
+        capturedOptions = options
+        yield {
+          type: 'text-delta',
+          index: 0,
+          text: JSON.stringify({
+            accomplished: ['Выполнено действие'],
+            inProgress: 'Выполняется следующий шаг',
+          }),
+        }
+      }),
+    }
+
+    const mockCtx = {
+      get: (service: string) => (service === 'llm' ? mockLlm : undefined),
+    } as unknown as Context
+
+    const ruConfig: ResolvedAgentStatusMonitorConfig = {
+      ...testConfig,
+      summarizer: {
+        ...testConfig.summarizer,
+        language: 'ru',
+      },
+    }
+
+    await generateStatusSummary({
+      snapshot,
+      config: ruConfig,
+      reason: 'step_threshold',
+      ctx: mockCtx,
+    })
+
+    expect(capturedOptions).toBeDefined()
+    const userMessageContent = capturedOptions!.messages[0]?.content[0]
+    expect(userMessageContent).toMatchObject({ type: 'text' })
+    if (userMessageContent?.type === 'text') {
+      expect(userMessageContent.text).toContain('Respond in Russian')
+    }
+  })
+
+  it('uses custom systemPrompt when provided, falling back to DEFAULT_SUMMARIZER_SYSTEM_PROMPT', async () => {
+    const snapshot = createTestSnapshot()
+    let capturedOptions: GenerateOptions | undefined
+
+    const mockLlm = {
+      stream: vi.fn(async function* (options: GenerateOptions) {
+        capturedOptions = options
+        yield {
+          type: 'text-delta',
+          index: 0,
+          text: JSON.stringify({
+            accomplished: ['Done'],
+            inProgress: 'Doing',
+          }),
+        }
+      }),
+    }
+
+    const mockCtx = {
+      get: (service: string) => (service === 'llm' ? mockLlm : undefined),
+    } as unknown as Context
+
+    // 1. Custom prompt
+    const customPromptConfig: ResolvedAgentStatusMonitorConfig = {
+      ...testConfig,
+      summarizer: {
+        ...testConfig.summarizer,
+        systemPrompt: 'Custom System Prompt For Status Summary',
+      },
+    }
+
+    await generateStatusSummary({
+      snapshot,
+      config: customPromptConfig,
+      reason: 'step_threshold',
+      ctx: mockCtx,
+    })
+
+    expect(capturedOptions?.system).toBe('Custom System Prompt For Status Summary')
+
+    // 2. Fallback to DEFAULT_SUMMARIZER_SYSTEM_PROMPT when systemPrompt is whitespace or empty
+    const emptyPromptConfig: ResolvedAgentStatusMonitorConfig = {
+      ...testConfig,
+      summarizer: {
+        ...testConfig.summarizer,
+        systemPrompt: '   ',
+      },
+    }
+
+    await generateStatusSummary({
+      snapshot,
+      config: emptyPromptConfig,
+      reason: 'step_threshold',
+      ctx: mockCtx,
+    })
+
+    expect(capturedOptions?.system).toBe(DEFAULT_SUMMARIZER_SYSTEM_PROMPT)
+  })
 })
 
 describe('AgentStatusMonitor plugin lifecycle & hooks', () => {
@@ -806,5 +1010,64 @@ describe('AgentStatusMonitor plugin lifecycle & hooks', () => {
 
     // Verify session disposal cleans up cleanly without errors
     await fork.dispose()
+  })
+})
+
+describe('Prompt & Language Configuration helpers', () => {
+  it('exports DEFAULT_SUMMARIZER_SYSTEM_PROMPT with raw JSON formatting rules', () => {
+    expect(DEFAULT_SUMMARIZER_SYSTEM_PROMPT).toBeDefined()
+    expect(DEFAULT_SUMMARIZER_SYSTEM_PROMPT).toContain('accomplished')
+    expect(DEFAULT_SUMMARIZER_SYSTEM_PROMPT).toContain('inProgress')
+    expect(DEFAULT_SUMMARIZER_SYSTEM_PROMPT).toContain('raw JSON object')
+  })
+
+  it('maps language codes to appropriate instructions', () => {
+    expect(getLanguageInstruction('ru')).toBe('Respond in Russian')
+    expect(getLanguageInstruction('zh')).toBe('Respond in Chinese')
+    expect(getLanguageInstruction('en')).toBe('Respond in English')
+    expect(getLanguageInstruction('auto')).toBeUndefined()
+    expect(getLanguageInstruction(undefined)).toBeUndefined()
+    expect(getLanguageInstruction('unknown')).toBeUndefined()
+  })
+
+  it('formats prompt with language instruction at the end', () => {
+    const collector = new ActivityCollector()
+    const snapshot = collector.getSnapshot()
+    const promptRu = formatPromptForLlm(snapshot, 'step_threshold', 'ru')
+    expect(promptRu).toContain('Respond in Russian')
+
+    const promptAuto = formatPromptForLlm(snapshot, 'step_threshold', 'auto')
+    expect(promptAuto).not.toContain('Respond in')
+  })
+})
+
+describe('StatusCardPayload & StatusCardTriggerReason contracts', () => {
+  it('accepts manual trigger reason and tokenUsage', () => {
+    const manualCard: StatusCardPayload = {
+      cardId: 'card-manual-1',
+      turn: 1,
+      step: 2,
+      createdAt: Date.now(),
+      elapsedSeconds: 5,
+      triggerReason: 'manual',
+      summary: {
+        accomplished: ['Action executed'],
+        inProgress: 'Awaiting input',
+      },
+      metrics: {
+        stepsCompleted: 2,
+        toolsUsed: {},
+      },
+      tokenUsage: {
+        inputTokens: 120,
+        outputTokens: 40,
+        totalTokens: 160,
+        isHeuristic: false,
+      },
+    }
+
+    expect(manualCard.triggerReason).toBe('manual')
+    expect(manualCard.tokenUsage?.totalTokens).toBe(160)
+    expect(manualCard.tokenUsage?.isHeuristic).toBe(false)
   })
 })

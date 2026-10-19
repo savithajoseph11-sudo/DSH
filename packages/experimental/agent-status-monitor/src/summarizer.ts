@@ -8,16 +8,19 @@ import {
 } from '@deepseek-ai/dsh-llm'
 import { deepFreeze } from '@deepseek-ai/dsh-util-values'
 import type { CollectorSnapshot } from './collector.ts'
-import type {
-  ResolvedAgentStatusMonitorConfig,
-  StatusCardTriggerReason,
-  StatusSummary,
+import {
+  DEFAULT_SUMMARIZER_SYSTEM_PROMPT,
+  type ResolvedAgentStatusMonitorConfig,
+  type StatusCardTokenUsage,
+  type StatusCardTriggerReason,
+  type StatusSummary,
 } from './types.ts'
 
 /** Summary output alongside the active operation string. */
 export interface SummaryResult {
   summary: StatusSummary
   activeOperation?: string | undefined
+  tokenUsage?: StatusCardTokenUsage | undefined
 }
 
 /** Options provided to generate status summary. */
@@ -114,11 +117,36 @@ export function generateHeuristicSummary(
       inProgress,
     },
     activeOperation,
+    tokenUsage: {
+      inputTokens: 0,
+      outputTokens: 0,
+      totalTokens: 0,
+      isHeuristic: true,
+    },
+  }
+}
+
+/** Resolves an explicit language instruction line to append to the prompt. */
+export function getLanguageInstruction(language?: string): string | undefined {
+  if (!language || language === 'auto') return undefined
+  switch (language) {
+    case 'ru':
+      return 'Respond in Russian'
+    case 'zh':
+      return 'Respond in Chinese'
+    case 'en':
+      return 'Respond in English'
+    default:
+      return undefined
   }
 }
 
 /** Formats recent collector activity into a structured prompt for the summarizer LLM. */
-function formatPromptForLlm(snapshot: CollectorSnapshot, reason: StatusCardTriggerReason): string {
+export function formatPromptForLlm(
+  snapshot: CollectorSnapshot,
+  reason: StatusCardTriggerReason,
+  language?: string,
+): string {
   const lines: string[] = []
   lines.push(`Trigger reason: ${reason}`)
   lines.push(`Current turn: ${snapshot.turn}, Step: ${snapshot.step}, Elapsed time: ${snapshot.elapsedSeconds}s`)
@@ -143,20 +171,15 @@ function formatPromptForLlm(snapshot: CollectorSnapshot, reason: StatusCardTrigg
     }
   }
 
+  const langInstruction = getLanguageInstruction(language)
+  if (langInstruction !== undefined) {
+    lines.push(langInstruction)
+  }
+
   return lines.join('\n')
 }
 
-const SUMMARIZER_SYSTEM_PROMPT = `You are an out-of-band activity monitor for an AI coding agent.
-Summarize what has been accomplished so far and what is currently in progress.
-Respond with ONLY a raw JSON object matching this schema:
-{
-  "accomplished": ["point 1", "point 2"],
-  "inProgress": "brief description of current work"
-}
-Rules:
-- Output NO markdown formatting, NO backticks, and NO surrounding text.
-- "accomplished": array of 1 to 4 concise past accomplishments.
-- "inProgress": one concise present-tense sentence describing what is happening right now.`
+export const SUMMARIZER_SYSTEM_PROMPT = DEFAULT_SUMMARIZER_SYSTEM_PROMPT
 
 /**
  * Parses raw JSON output from the summarizer LLM.
@@ -252,7 +275,7 @@ export async function generateStatusSummary(options: GenerateSummaryOptions): Pr
   signal?.addEventListener('abort', abortListener)
 
   try {
-    const promptText = formatPromptForLlm(snapshot, reason)
+    const promptText = formatPromptForLlm(snapshot, reason, config.summarizer.language)
     const messages: RequestMessage[] = [
       createUserMessage({
         content: [{ type: 'text', text: promptText }],
@@ -260,10 +283,14 @@ export async function generateStatusSummary(options: GenerateSummaryOptions): Pr
       }),
     ]
 
+    const systemPrompt = (typeof config.summarizer.systemPrompt === 'string' && config.summarizer.systemPrompt.trim().length > 0)
+      ? config.summarizer.systemPrompt
+      : DEFAULT_SUMMARIZER_SYSTEM_PROMPT
+
     const genOptions: GenerateOptions = deepFreeze({
       provider: route.provider,
       model: route.model,
-      system: SUMMARIZER_SYSTEM_PROMPT,
+      system: systemPrompt,
       messages,
       maxTokens: config.presentation.maxTokens,
       signal: controller.signal,
@@ -283,9 +310,20 @@ export async function generateStatusSummary(options: GenerateSummaryOptions): Pr
 
     const parsed = parseLlmSummaryJson(text)
     if (parsed !== undefined) {
+      const usage = assembler.usage
+      const inputTokens = usage?.inputTokens ?? 0
+      const outputTokens = usage?.outputTokens ?? 0
+      const totalTokens = usage?.totalTokens ?? (inputTokens + outputTokens)
+
       return {
         summary: parsed,
         activeOperation: fallback.activeOperation,
+        tokenUsage: {
+          inputTokens,
+          outputTokens,
+          totalTokens,
+          isHeuristic: false,
+        },
       }
     }
 

@@ -24,6 +24,13 @@ export function evaluateTriggerCondition(
   now: number = Date.now(),
   context?: TriggerEvaluationContext,
 ): TriggerEvaluationResult {
+  // 0. In on_demand mode, all automatic triggers (milestone, tool, step, timer) are suppressed
+  if (config.mode === 'on_demand') {
+    return {
+      shouldTrigger: false,
+    }
+  }
+
   const cooldownMs = config.cooldownSeconds * 1000
   const lastEmitted = snapshot.lastEmittedCardTime
   const hasEmittedBefore = lastEmitted !== undefined

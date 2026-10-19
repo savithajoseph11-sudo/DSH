@@ -8,6 +8,7 @@ import { TriggerEngine } from './trigger-engine.ts'
 import {
   type AgentStatusMonitorConfig,
   AgentStatusMonitorConfigSchema,
+  DEFAULT_SUMMARIZER_SYSTEM_PROMPT,
   type ResolvedAgentStatusMonitorConfig,
   type StatusCardPayload,
   type StatusCardTriggerReason,
@@ -23,6 +24,15 @@ export const name = 'agent-status-monitor'
 export const Config = AgentStatusMonitorConfigSchema
 export const inject: string[] = []
 
+/** Unwraps potentially volatile or plain config values. */
+function unwrapValue<T>(val: unknown, fallback: T): T {
+  if (val !== undefined && typeof val === 'object' && val !== null && 'get' in val && typeof (val as { get: unknown }).get === 'function') {
+    const extracted = (val as { get: () => unknown }).get()
+    return (extracted ?? fallback) as T
+  }
+  return (val ?? fallback) as T
+}
+
 /** Resolves partial configuration with full fallback defaults. */
 function resolveConfig(config: AgentStatusMonitorConfig = {}): ResolvedAgentStatusMonitorConfig {
   const summarizer = config.summarizer ?? {}
@@ -31,19 +41,22 @@ function resolveConfig(config: AgentStatusMonitorConfig = {}): ResolvedAgentStat
 
   return {
     triggers: {
-      intervalMinutes: triggers.intervalMinutes ?? 5,
-      cooldownSeconds: triggers.cooldownSeconds ?? 90,
-      stepThreshold: triggers.stepThreshold ?? 8,
-      longToolThresholdSeconds: triggers.longToolThresholdSeconds ?? 90,
+      mode: unwrapValue(triggers.mode, 'auto') as 'auto' | 'on_demand',
+      intervalMinutes: unwrapValue(triggers.intervalMinutes, 5),
+      cooldownSeconds: unwrapValue(triggers.cooldownSeconds, 90),
+      stepThreshold: unwrapValue(triggers.stepThreshold, 8),
+      longToolThresholdSeconds: unwrapValue(triggers.longToolThresholdSeconds, 90),
     },
     summarizer: {
-      mode: summarizer.mode ?? 'inherit',
-      ...(summarizer.provider !== undefined ? { provider: summarizer.provider } : {}),
-      ...(summarizer.model !== undefined ? { model: summarizer.model } : {}),
+      mode: unwrapValue(summarizer.mode, 'inherit'),
+      ...(summarizer.provider !== undefined ? { provider: unwrapValue(summarizer.provider, undefined) } : {}),
+      ...(summarizer.model !== undefined ? { model: unwrapValue(summarizer.model, undefined) } : {}),
+      language: unwrapValue(summarizer.language, 'auto') as 'auto' | 'ru' | 'en' | 'zh',
+      systemPrompt: unwrapValue(summarizer.systemPrompt, DEFAULT_SUMMARIZER_SYSTEM_PROMPT),
     },
     presentation: {
-      showToolBadges: presentation.showToolBadges ?? true,
-      maxTokens: presentation.maxTokens ?? 300,
+      showToolBadges: unwrapValue(presentation.showToolBadges, true),
+      maxTokens: unwrapValue(presentation.maxTokens, 300),
     },
   }
 }
@@ -87,7 +100,7 @@ export function apply(ctx: Context, inputConfig: AgentStatusMonitorConfig = {}):
     try {
       const now = Date.now()
       const snapshot: CollectorSnapshot = entry.collector.getSnapshot(now)
-      const { summary, activeOperation } = await generateStatusSummary({
+      const { summary, activeOperation, tokenUsage } = await generateStatusSummary({
         snapshot,
         config: resolvedConfig,
         reason,
@@ -105,6 +118,7 @@ export function apply(ctx: Context, inputConfig: AgentStatusMonitorConfig = {}):
         summary,
         ...(activeOperation !== undefined ? { activeOperation } : {}),
         metrics: entry.collector.getMetrics(),
+        ...(tokenUsage !== undefined ? { tokenUsage } : {}),
       }
 
       entry.session.append('agent/status-card', payload)
