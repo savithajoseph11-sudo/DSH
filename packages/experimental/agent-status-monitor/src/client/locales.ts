@@ -15,6 +15,7 @@ export const zh = {
   'trigger.long_tool': '长耗时工具',
   'trigger.step_threshold': '连续步骤',
   'trigger.milestone': '里程碑',
+  'trigger.manual': '手动触发',
   'section.accomplished': '已完成',
   'section.inProgress': '正在进行',
   'section.activeOperation': '当前操作',
@@ -22,8 +23,16 @@ export const zh = {
   'activeOp.running': '运行中 {duration}',
   'metrics.steps': '步骤: {count}',
   'metrics.todos': '任务: {completed}/{total}',
+  'metrics.toolsCount': '工具: {count}',
   'toggle.expand': '展开详情',
   'toggle.collapse': '收起详情',
+  'meta.info': '卡片信息',
+  'meta.cardId': '卡片 ID: {id}',
+  'meta.trigger': '触发原因: {reason}',
+  'meta.turn': '轮次: {turn}',
+  'meta.step': '步骤: {step}',
+  'meta.elapsed': '耗时: {elapsed}',
+  'meta.tokens': 'Token: {tokens}',
 }
 
 /** Union of this namespace's dictionary keys. */
@@ -36,6 +45,7 @@ export const en: Record<StatusCardKey, string> = {
   'trigger.long_tool': 'Long Tool',
   'trigger.step_threshold': 'Step Burst',
   'trigger.milestone': 'Milestone',
+  'trigger.manual': 'Manual',
   'section.accomplished': 'Accomplished',
   'section.inProgress': 'In Progress',
   'section.activeOperation': 'Active Operation',
@@ -43,8 +53,16 @@ export const en: Record<StatusCardKey, string> = {
   'activeOp.running': 'Running {duration}',
   'metrics.steps': 'Steps: {count}',
   'metrics.todos': 'Tasks: {completed}/{total}',
+  'metrics.toolsCount': 'Tools: {count}',
   'toggle.expand': 'Show details',
   'toggle.collapse': 'Hide details',
+  'meta.info': 'Card info',
+  'meta.cardId': 'Card ID: {id}',
+  'meta.trigger': 'Trigger: {reason}',
+  'meta.turn': 'Turn: {turn}',
+  'meta.step': 'Step: {step}',
+  'meta.elapsed': 'Elapsed: {elapsed}',
+  'meta.tokens': 'Tokens: {tokens}',
 }
 
 /** Russian dictionary. */
@@ -54,6 +72,7 @@ export const ru: Record<StatusCardKey, string> = {
   'trigger.long_tool': 'Длительный инструмент',
   'trigger.step_threshold': 'Серия шагов',
   'trigger.milestone': 'Веха',
+  'trigger.manual': 'Вручную',
   'section.accomplished': 'Сделано',
   'section.inProgress': 'Выполняется сейчас',
   'section.activeOperation': 'Активная операция',
@@ -61,8 +80,16 @@ export const ru: Record<StatusCardKey, string> = {
   'activeOp.running': 'Выполняется {duration}',
   'metrics.steps': 'Шагов: {count}',
   'metrics.todos': 'Задачи: {completed}/{total}',
+  'metrics.toolsCount': 'Инструменты: {count}',
   'toggle.expand': 'Развернуть детали',
   'toggle.collapse': 'Свернуть детали',
+  'meta.info': 'Информация о карточке',
+  'meta.cardId': 'ID карточки: {id}',
+  'meta.trigger': 'Триггер: {reason}',
+  'meta.turn': 'Раунд: {turn}',
+  'meta.step': 'Шаг: {step}',
+  'meta.elapsed': 'Время: {elapsed}',
+  'meta.tokens': 'Токены: {tokens}',
 }
 
 /** Settings Simplified Chinese dictionary. */

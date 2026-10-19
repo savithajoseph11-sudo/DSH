@@ -5,7 +5,9 @@ import type { ComponentProps } from 'react'
 import type { ConversationNodeContext, ConversationStartMatch } from '@deepseek-ai/dsh-client-ui-conversation/client'
 import type { SessionEvent } from '@deepseek-ai/dsh-session/types'
 import {
+  buildMetaTooltip,
   formatDuration,
+  formatTokenUsage,
   parseActiveOperation,
   StatusCardView,
 } from '../src/client/StatusCardView.tsx'
@@ -211,8 +213,23 @@ describe('StatusCardView component', () => {
     expect(within(activeOp).getByText('Running 2m 05s')).toBeTruthy()
   })
 
-  it('renders metrics bar with tool badges and todo progress', () => {
+  it('renders metrics bar with collapsible tool badges, todo progress, and meta trigger', () => {
     renderCard()
+
+    const collapsibleTools = screen.getByTestId('collapsible-tools')
+    expect(collapsibleTools).toBeTruthy()
+
+    const toolsToggle = screen.getByTestId('tools-toggle')
+    expect(toolsToggle).toBeTruthy()
+    expect(toolsToggle.getAttribute('aria-expanded')).toBe('false')
+    expect(screen.getByText('Tools: 7')).toBeTruthy()
+
+    // Tools badges are collapsed by default
+    expect(screen.queryByTestId('tool-badges')).toBeNull()
+
+    // Expand tools badges
+    fireEvent.click(toolsToggle)
+    expect(toolsToggle.getAttribute('aria-expanded')).toBe('true')
 
     const toolBadges = screen.getByTestId('tool-badges')
     expect(toolBadges).toBeTruthy()
@@ -220,6 +237,10 @@ describe('StatusCardView component', () => {
     expect(within(toolBadges).getByText('3')).toBeTruthy()
     expect(within(toolBadges).getByText('read')).toBeTruthy()
     expect(within(toolBadges).getByText('4')).toBeTruthy()
+
+    // Collapse tools badges again
+    fireEvent.click(toolsToggle)
+    expect(screen.queryByTestId('tool-badges')).toBeNull()
 
     const todoProgress = screen.getByTestId('todo-progress')
     expect(todoProgress).toBeTruthy()
@@ -229,6 +250,10 @@ describe('StatusCardView component', () => {
     const stepsBadge = screen.getByTestId('steps-badge')
     expect(stepsBadge).toBeTruthy()
     expect(screen.getByText('Steps: 5')).toBeTruthy()
+
+    const metaTrigger = screen.getByTestId('meta-trigger')
+    expect(metaTrigger).toBeTruthy()
+    expect(metaTrigger.getAttribute('aria-label')).toBe('Card info')
   })
 
   it('supports collapsing and expanding via the toggle button', () => {
@@ -290,6 +315,47 @@ describe('Helpers', () => {
       toolName: 'edit',
       inputSummary: undefined,
     })
+  })
+
+  it('formatTokenUsage formats heuristic and explicit token counts', () => {
+    expect(formatTokenUsage()).toBe('Heuristic (0)')
+    expect(
+      formatTokenUsage({
+        promptTokens: 100,
+        completionTokens: 20,
+        totalTokens: 120,
+        isHeuristic: true,
+      }),
+    ).toBe('Heuristic (120)')
+    expect(
+      formatTokenUsage({
+        promptTokens: 100,
+        completionTokens: 20,
+        totalTokens: 120,
+        inputTokens: 100,
+        outputTokens: 20,
+        isHeuristic: false,
+      }),
+    ).toBe('120 (100 / 20)')
+  })
+
+  it('buildMetaTooltip produces expected multiline metadata text', () => {
+    const text = buildMetaTooltip(samplePayload, 'Timer', '2m 05s', (key, p) => {
+      if (key === 'meta.cardId') return `Card ID: ${p?.id}`
+      if (key === 'meta.trigger') return `Trigger: ${p?.reason}`
+      if (key === 'meta.turn') return `Turn: ${p?.turn}`
+      if (key === 'meta.step') return `Step: ${p?.step}`
+      if (key === 'meta.elapsed') return `Elapsed: ${p?.elapsed}`
+      if (key === 'meta.tokens') return `Tokens: ${p?.tokens}`
+      return key
+    })
+
+    expect(text).toContain('Card ID: card-12345')
+    expect(text).toContain('Trigger: Timer')
+    expect(text).toContain('Turn: 2')
+    expect(text).toContain('Step: 5')
+    expect(text).toContain('Elapsed: 2m 05s')
+    expect(text).toContain('Tokens: Heuristic (0)')
   })
 })
 
