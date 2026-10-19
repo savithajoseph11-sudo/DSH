@@ -1,5 +1,6 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
+import type {} from '@deepseek-ai/dsh-commands'
 import type { Session } from '@deepseek-ai/dsh-session'
 import type {} from '@deepseek-ai/dsh-tools'
 import { ActivityCollector, type CollectorSnapshot } from './collector.ts'
@@ -215,9 +216,64 @@ export function apply(ctx: Context, inputConfig: AgentStatusMonitorConfig = {}):
     sessionMap.delete(session.id)
   })
 
+  // 6. Register slash command /status for on-demand status card emission
+  let unregisterCommand: (() => void) | void
+
+  const registerStatusCommand = (commandsService: {
+    register: (def: {
+      name: string
+      description: string
+      handler: (inv: unknown) => Promise<{ kind: 'success'; text: string }> | { kind: 'success'; text: string }
+    }) => (() => void) | void
+  }) => {
+    return commandsService.register({
+      name: 'status',
+      description: 'Generate agent activity status card on demand',
+      handler: async (inv: unknown) => {
+        const agent = (inv && typeof inv === 'object' && 'agent' in inv && (inv as { agent?: unknown }).agent
+          ? (inv as { agent: Agent }).agent
+          : inv) as Agent
+        const entry = getOrCreateSession(agent.session, agent)
+        const payload = await emitCard(entry, 'manual')
+        return { kind: 'success', text: payload ? 'Status card emitted.' : 'Status card generation skipped.' }
+      },
+    })
+  }
+
+  let directRegistered = false
+  try {
+    const directCommands = (ctx as unknown as { commands?: Parameters<typeof registerStatusCommand>[0] }).commands
+    if (directCommands && typeof directCommands.register === 'function') {
+      unregisterCommand = registerStatusCommand(directCommands)
+      directRegistered = true
+    }
+  } catch {
+    // Cordis proxy throws if 'commands' is not in this fiber's inject
+  }
+
+  if (!directRegistered && typeof ctx.inject === 'function') {
+    ctx.inject(['commands'], (commandCtx: Context) => {
+      try {
+        const commands = (commandCtx as unknown as { commands?: Parameters<typeof registerStatusCommand>[0] }).commands
+        if (commands && typeof commands.register === 'function') {
+          const dispose = registerStatusCommand(commands)
+          if (typeof dispose === 'function') {
+            commandCtx.effect(() => dispose, 'agent-status-monitor status command')
+          }
+        }
+      } catch {
+        // Ignored if commands service is unavailable
+      }
+    })
+  }
+
   // Clean up on fiber disposal
   ctx.effect(() => () => {
     clearInterval(watchdogTimer)
     sessionMap.clear()
+    if (typeof unregisterCommand === 'function') {
+      unregisterCommand()
+      unregisterCommand = undefined
+    }
   }, 'agent-status-monitor cleanup')
 }

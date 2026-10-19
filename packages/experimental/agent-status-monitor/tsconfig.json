@@ -13,6 +13,7 @@
     { "path": "../../core/session" },
     { "path": "../../core/agent" },
     { "path": "../../core/tools" },
+    { "path": "../../interaction/commands" },
     { "path": "../../util/values" },
     { "path": "../../client/locale/tsconfig.client.json" },
     { "path": "../../client/store" },
