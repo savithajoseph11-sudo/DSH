@@ -103,27 +103,27 @@ export interface ResolvedAgentStatusMonitorConfig {
 /** Cordis configuration Schema for AgentStatusMonitor. */
 export const AgentStatusMonitorConfigSchema = Schema.object({
   triggers: Schema.object({
-    mode: Schema.union([Schema.const('auto'), Schema.const('on_demand')]).default('auto').volatile(),
+    mode: Schema.union([Schema.const('auto'), Schema.const('on_demand')]).default('on_demand').volatile(),
     intervalMinutes: Schema.number().default(5).min(1).max(30).volatile(),
-    cooldownSeconds: Schema.number().default(90).min(0).max(600).volatile(),
-    stepThreshold: Schema.number().default(8).min(1).max(50).volatile(),
+    cooldownSeconds: Schema.number().default(200).min(0).max(600).volatile(),
+    stepThreshold: Schema.number().default(30).min(1).max(50).volatile(),
     longToolThresholdSeconds: Schema.number().default(90).min(1).max(600).volatile(),
   }).default({
-    mode: 'auto',
+    mode: 'on_demand',
     intervalMinutes: 5,
-    cooldownSeconds: 90,
-    stepThreshold: 8,
+    cooldownSeconds: 200,
+    stepThreshold: 30,
     longToolThresholdSeconds: 90,
   }),
   summarizer: Schema.object({
     mode: Schema.union([Schema.const('inherit'), Schema.const('custom')]).default('inherit').volatile(),
     provider: Schema.string().volatile(),
     model: Schema.string().volatile(),
-    language: Schema.union([Schema.const('auto'), Schema.const('ru'), Schema.const('en'), Schema.const('zh')]).default('auto').volatile(),
+    language: Schema.union([Schema.const('auto'), Schema.const('ru'), Schema.const('en'), Schema.const('zh')]).default('ru').volatile(),
     systemPrompt: Schema.string().default(DEFAULT_SUMMARIZER_SYSTEM_PROMPT).volatile(),
   }).default({
     mode: 'inherit',
-    language: 'auto',
+    language: 'ru',
     systemPrompt: DEFAULT_SUMMARIZER_SYSTEM_PROMPT,
   }),
   presentation: Schema.object({
@@ -164,8 +164,6 @@ declare module '@deepseek-ai/dsh-session/types' {
   interface SessionEventMap {
     /** Out-of-band agent activity status card event. */
     'agent/status-card': StatusCardPayload
-    /** Todo task updates. */
-    'todo/write': { todos: TodoItemSnapshot[] }
   }
 }
 
@@ -173,8 +171,6 @@ declare module '@deepseek-ai/dsh-session' {
   interface SessionEventMap {
     /** Out-of-band agent activity status card event. */
     'agent/status-card': StatusCardPayload
-    /** Todo task updates. */
-    'todo/write': { todos: TodoItemSnapshot[] }
   }
 }
 

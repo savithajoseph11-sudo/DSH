@@ -182,7 +182,7 @@ describe('StatusMonitorSettingsController', () => {
     expect(state.saving).toBe(false)
     expect(state.failed).toBe(false)
 
-    expect(state['triggers.mode'].text).toBe('auto')
+    expect(state['triggers.mode'].text).toBe('on_demand')
     expect(state['triggers.mode'].overridden).toBe(false)
     expect(state['triggers.mode'].invalid).toBe(false)
 
@@ -190,14 +190,14 @@ describe('StatusMonitorSettingsController', () => {
     expect(state['triggers.intervalMinutes'].overridden).toBe(false)
     expect(state['triggers.intervalMinutes'].invalid).toBe(false)
 
-    expect(state['triggers.cooldownSeconds'].text).toBe('90')
-    expect(state['triggers.stepThreshold'].text).toBe('8')
+    expect(state['triggers.cooldownSeconds'].text).toBe('200')
+    expect(state['triggers.stepThreshold'].text).toBe('30')
     expect(state['triggers.longToolThresholdSeconds'].text).toBe('90')
 
     expect(state['summarizer.mode'].text).toBe('inherit')
     expect(state['summarizer.provider'].text).toBe('')
     expect(state['summarizer.model'].text).toBe('')
-    expect(state['summarizer.language'].text).toBe('auto')
+    expect(state['summarizer.language'].text).toBe('ru')
     expect(state['summarizer.language'].overridden).toBe(false)
     expect(state['summarizer.language'].invalid).toBe(false)
 
@@ -206,7 +206,7 @@ describe('StatusMonitorSettingsController', () => {
     expect(state['summarizer.systemPrompt'].invalid).toBe(false)
 
     expect(state['presentation.showToolBadges'].text).toBe('true')
-    expect(state['presentation.maxTokens'].text).toBe('150')
+    expect(state['presentation.maxTokens'].text).toBe('300')
   })
 
   it('validates triggers.mode (auto / on_demand)', () => {
@@ -376,7 +376,7 @@ describe('StatusMonitorSettingsController', () => {
 
     controller.edit('triggers.intervalMinutes', '10')
     controller.edit('summarizer.mode', 'custom')
-    controller.edit('presentation.maxTokens', '300')
+    controller.edit('presentation.maxTokens', '500')
     expect(controller.getSnapshot().dirty).toBe(true)
 
     controller.discard()
@@ -384,7 +384,7 @@ describe('StatusMonitorSettingsController', () => {
     expect(state.dirty).toBe(false)
     expect(state['triggers.intervalMinutes'].text).toBe('5')
     expect(state['summarizer.mode'].text).toBe('inherit')
-    expect(state['presentation.maxTokens'].text).toBe('150')
+    expect(state['presentation.maxTokens'].text).toBe('300')
   })
 
   it('saves staged edits to the underlying scope', async () => {
@@ -468,13 +468,13 @@ describe('StatusMonitorSettingsCard Component', () => {
     expect(intervalInput.value).toBe('5')
 
     const cooldownInput = screen.getByLabelText(settingsEn['triggers.cooldownSeconds.label']) as HTMLInputElement
-    expect(cooldownInput.value).toBe('90')
+    expect(cooldownInput.value).toBe('200')
 
     const stepInput = screen.getByLabelText(settingsEn['triggers.stepThreshold.label']) as HTMLInputElement
-    expect(stepInput.value).toBe('8')
+    expect(stepInput.value).toBe('30')
 
     const maxTokensInput = screen.getByLabelText(settingsEn['presentation.maxTokens.label']) as HTMLInputElement
-    expect(maxTokensInput.value).toBe('150')
+    expect(maxTokensInput.value).toBe('300')
 
     // Provider and model fields disabled in inherit mode
     const providerInput = screen.getByLabelText(settingsEn['summarizer.provider.label']) as HTMLInputElement
@@ -522,9 +522,9 @@ describe('StatusMonitorSettingsCard Component', () => {
     render(<StatusMonitorSettingsCard controller={controller} />)
 
     // 1. Mode selection
-    const onDemandTab = screen.getByRole('tab', { name: settingsEn['triggers.mode.on_demand'] })
-    fireEvent.click(onDemandTab)
-    expect(controller.getSnapshot()['triggers.mode'].text).toBe('on_demand')
+    const autoTab = screen.getByRole('tab', { name: settingsEn['triggers.mode.auto'] })
+    fireEvent.click(autoTab)
+    expect(controller.getSnapshot()['triggers.mode'].text).toBe('auto')
     expect(controller.getSnapshot().dirty).toBe(true)
 
     // 2. Language selection

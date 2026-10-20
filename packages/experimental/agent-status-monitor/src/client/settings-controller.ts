@@ -116,7 +116,7 @@ function booleanField(field: string, defaultValue = true): SettingsFieldSpec {
 function triggerModeField(field: string): SettingsFieldSpec {
   return {
     field,
-    format: value => (value === 'on_demand' ? 'on_demand' : 'auto'),
+    format: value => (value === 'auto' ? 'auto' : 'on_demand'),
     parse: (text) => {
       const trimmed = text.trim()
       if (trimmed === '') return { kind: 'clear' }
@@ -131,7 +131,7 @@ function languageField(field: string): SettingsFieldSpec {
   const allowed = new Set(['auto', 'ru', 'en', 'zh'])
   return {
     field,
-    format: value => (typeof value === 'string' && allowed.has(value) ? value : 'auto'),
+    format: value => (typeof value === 'string' && allowed.has(value) ? value : 'ru'),
     parse: (text) => {
       const trimmed = text.trim()
       if (trimmed === '') return { kind: 'clear' }
@@ -158,8 +158,8 @@ export function createFieldSpecs(): SettingsFieldSpec[] {
   return [
     triggerModeField('triggers.mode'),
     boundedIntegerField('triggers.intervalMinutes', 1, 30, 5),
-    boundedIntegerField('triggers.cooldownSeconds', 30, 600, 90),
-    boundedIntegerField('triggers.stepThreshold', 3, 50, 8),
+    boundedIntegerField('triggers.cooldownSeconds', 30, 600, 200),
+    boundedIntegerField('triggers.stepThreshold', 3, 50, 30),
     boundedIntegerField('triggers.longToolThresholdSeconds', 15, 600, 90),
     modeField('summarizer.mode'),
     textField('summarizer.provider'),
@@ -167,7 +167,7 @@ export function createFieldSpecs(): SettingsFieldSpec[] {
     languageField('summarizer.language'),
     systemPromptField('summarizer.systemPrompt'),
     booleanField('presentation.showToolBadges', true),
-    boundedIntegerField('presentation.maxTokens', 50, 2000, 150),
+    boundedIntegerField('presentation.maxTokens', 50, 2000, 300),
   ]
 }
 
@@ -306,22 +306,22 @@ export function createMockScope(
   let revision = 1
   const base: AgentStatusMonitorConfig = {
     triggers: {
-      mode: 'auto',
+      mode: 'on_demand',
       intervalMinutes: 5,
-      cooldownSeconds: 90,
-      stepThreshold: 8,
+      cooldownSeconds: 200,
+      stepThreshold: 30,
       longToolThresholdSeconds: 90,
     },
     summarizer: {
       mode: 'inherit',
       provider: '',
       model: '',
-      language: 'auto',
+      language: 'ru',
       systemPrompt: DEFAULT_SUMMARIZER_SYSTEM_PROMPT,
     },
     presentation: {
       showToolBadges: true,
-      maxTokens: 150,
+      maxTokens: 300,
     },
   }
 

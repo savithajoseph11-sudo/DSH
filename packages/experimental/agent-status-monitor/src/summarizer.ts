@@ -223,6 +223,7 @@ function parseLlmSummaryJson(text: string): StatusSummary | undefined {
 function resolveRoute(
   config: ResolvedAgentStatusMonitorConfig,
   agent?: Agent,
+  ctx?: Context,
 ): { provider: string; model: string } | undefined {
   if (config.summarizer.mode === 'custom' && config.summarizer.provider && config.summarizer.model) {
     return {
@@ -241,6 +242,17 @@ function resolveRoute(
     return { provider: agent.options.provider, model: agent.options.model }
   }
 
+  // Fallback to agentDefaultModel service
+  const agentDefaultModel = ctx?.get
+    ? ctx.get('agentDefaultModel')
+    : (ctx as unknown as { agentDefaultModel?: { currentSelection?: () => { provider?: string; model?: string } } })?.agentDefaultModel
+  if (agentDefaultModel && typeof agentDefaultModel.currentSelection === 'function') {
+    const sel = agentDefaultModel.currentSelection()
+    if (sel && sel.provider && sel.model) {
+      return { provider: sel.provider, model: sel.model }
+    }
+  }
+
   return undefined
 }
 
@@ -252,12 +264,12 @@ export async function generateStatusSummary(options: GenerateSummaryOptions): Pr
   const { snapshot, config, reason, ctx, agent, signal } = options
   const fallback = generateHeuristicSummary(snapshot, reason)
 
-  const llm = ctx?.get ? ctx.get('llm') : undefined
+  const llm = ctx?.get ? ctx.get('llm') : (ctx as unknown as { llm?: unknown })?.llm
   if (llm === undefined) {
     return fallback
   }
 
-  const route = resolveRoute(config, agent)
+  const route = resolveRoute(config, agent, ctx)
   if (route === undefined) {
     return fallback
   }
@@ -297,9 +309,9 @@ export async function generateStatusSummary(options: GenerateSummaryOptions): Pr
     })
 
     const assembler = new BlockAssembler()
-    for await (const chunk of llm.stream(genOptions)) {
+    for await (const chunk of (llm as { stream: (opts: GenerateOptions) => AsyncIterable<unknown> }).stream(genOptions)) {
       controller.signal.throwIfAborted()
-      assembler.push(chunk)
+      assembler.push(chunk as never)
     }
 
     const blocks = assembler.blocks()
@@ -328,7 +340,8 @@ export async function generateStatusSummary(options: GenerateSummaryOptions): Pr
     }
 
     return fallback
-  } catch {
+  } catch (err) {
+    ctx?.logger?.warn?.('agent-status-monitor: LLM summary generation failed, falling back to heuristic:', err)
     return fallback
   } finally {
     clearTimeout(timeoutId)

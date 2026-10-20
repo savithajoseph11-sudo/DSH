@@ -1,7 +1,8 @@
 import type { Context } from '@deepseek-ai/cordis'
 import type { Agent } from '@deepseek-ai/dsh-agent'
 import type {} from '@deepseek-ai/dsh-commands'
-import type { Session } from '@deepseek-ai/dsh-session'
+import type { Session, SessionId } from '@deepseek-ai/dsh-session'
+import type {} from '@deepseek-ai/dsh-tool-todo'
 import type {} from '@deepseek-ai/dsh-tools'
 import { ActivityCollector, type CollectorSnapshot } from './collector.ts'
 import { generateStatusSummary } from './summarizer.ts'
@@ -42,17 +43,17 @@ function resolveConfig(config: AgentStatusMonitorConfig = {}): ResolvedAgentStat
 
   return {
     triggers: {
-      mode: unwrapValue(triggers.mode, 'auto') as 'auto' | 'on_demand',
+      mode: unwrapValue(triggers.mode, 'on_demand') as 'auto' | 'on_demand',
       intervalMinutes: unwrapValue(triggers.intervalMinutes, 5),
-      cooldownSeconds: unwrapValue(triggers.cooldownSeconds, 90),
-      stepThreshold: unwrapValue(triggers.stepThreshold, 8),
+      cooldownSeconds: unwrapValue(triggers.cooldownSeconds, 200),
+      stepThreshold: unwrapValue(triggers.stepThreshold, 30),
       longToolThresholdSeconds: unwrapValue(triggers.longToolThresholdSeconds, 90),
     },
     summarizer: {
       mode: unwrapValue(summarizer.mode, 'inherit'),
       ...(summarizer.provider !== undefined ? { provider: unwrapValue(summarizer.provider, undefined) } : {}),
       ...(summarizer.model !== undefined ? { model: unwrapValue(summarizer.model, undefined) } : {}),
-      language: unwrapValue(summarizer.language, 'auto') as 'auto' | 'ru' | 'en' | 'zh',
+      language: unwrapValue(summarizer.language, 'ru') as 'auto' | 'ru' | 'en' | 'zh',
       systemPrompt: unwrapValue(summarizer.systemPrompt, DEFAULT_SUMMARIZER_SYSTEM_PROMPT),
     },
     presentation: {
@@ -78,18 +79,59 @@ export function apply(ctx: Context, inputConfig: AgentStatusMonitorConfig = {}):
   const triggerEngine = new TriggerEngine(resolvedConfig.triggers)
   const sessionMap = new Map<string, MonitoredSession>()
 
+  let activeLlmCtx: Context | undefined
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['llm'], (scoped) => {
+      activeLlmCtx = scoped
+      scoped.effect(() => () => {
+        if (activeLlmCtx === scoped) activeLlmCtx = undefined
+      }, 'agent-status-monitor: llm scope')
+    })
+  }
+
+  let activeAgentsCtx: Context | undefined
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['agents'], (scoped) => {
+      activeAgentsCtx = scoped
+      scoped.effect(() => () => {
+        if (activeAgentsCtx === scoped) activeAgentsCtx = undefined
+      }, 'agent-status-monitor: agents scope')
+    })
+  }
+
+  let activeDefaultModelCtx: Context | undefined
+  if (typeof ctx.inject === 'function') {
+    ctx.inject(['agentDefaultModel'], (scoped) => {
+      activeDefaultModelCtx = scoped
+      scoped.effect(() => () => {
+        if (activeDefaultModelCtx === scoped) activeDefaultModelCtx = undefined
+      }, 'agent-status-monitor: agentDefaultModel scope')
+    })
+  }
+
+  function resolveAgent(sessionId: string): Agent | undefined {
+    const agents = activeAgentsCtx?.agents
+      ?? (ctx.get ? ctx.get('agents') : (ctx as unknown as { agents?: { get: (id: SessionId) => Agent | undefined } }).agents)
+    if (agents && typeof agents.get === 'function') {
+      return agents.get(sessionId as SessionId)
+    }
+    return undefined
+  }
+
   function getOrCreateSession(session: Session, agent?: Agent): MonitoredSession {
+    const resolvedAgent = agent ?? resolveAgent(session.id)
+
     let entry = sessionMap.get(session.id)
     if (entry === undefined) {
       entry = {
         session,
         collector: new ActivityCollector(),
-        agent,
+        agent: resolvedAgent,
         generating: false,
       }
       sessionMap.set(session.id, entry)
-    } else if (agent !== undefined && entry.agent === undefined) {
-      entry.agent = agent
+    } else if (resolvedAgent !== undefined && entry.agent === undefined) {
+      entry.agent = resolvedAgent
     }
     return entry
   }
@@ -98,14 +140,19 @@ export function apply(ctx: Context, inputConfig: AgentStatusMonitorConfig = {}):
     if (entry.generating) return undefined
     entry.generating = true
 
+    if (entry.agent === undefined) {
+      entry.agent = resolveAgent(entry.session.id)
+    }
+
     try {
       const now = Date.now()
       const snapshot: CollectorSnapshot = entry.collector.getSnapshot(now)
+      const effectiveCtx = activeLlmCtx ?? activeDefaultModelCtx ?? ctx
       const { summary, activeOperation, tokenUsage } = await generateStatusSummary({
         snapshot,
         config: resolvedConfig,
         reason,
-        ctx,
+        ctx: effectiveCtx,
         agent: entry.agent,
       })
 

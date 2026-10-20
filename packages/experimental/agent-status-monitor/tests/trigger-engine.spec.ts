@@ -898,6 +898,63 @@ describe('generateStatusSummary with LLM streaming and fallbacks', () => {
 
     expect(capturedOptions?.system).toBe(DEFAULT_SUMMARIZER_SYSTEM_PROMPT)
   })
+
+  it('inherits route from agentDefaultModel when agent options are absent', async () => {
+    const snapshot = createTestSnapshot()
+    let capturedOptions: GenerateOptions | undefined
+
+    const mockLlm = {
+      stream: vi.fn(async function* (options: GenerateOptions) {
+        capturedOptions = options
+        yield {
+          type: 'text-delta',
+          index: 0,
+          text: JSON.stringify({
+            accomplished: ['Processed via default model'],
+            inProgress: 'Continuing execution',
+          }),
+        }
+      }),
+    }
+
+    const mockAgentDefaultModel = {
+      currentSelection: () => ({
+        provider: 'omnilocal',
+        model: 'gemini-3.8-flash-tiered-pooled',
+      }),
+    }
+
+    const mockCtx = {
+      get: (service: string) => {
+        if (service === 'llm') return mockLlm
+        if (service === 'agentDefaultModel') return mockAgentDefaultModel
+        return undefined
+      },
+    } as unknown as Context
+
+    const inheritConfig: ResolvedAgentStatusMonitorConfig = {
+      ...testConfig,
+      summarizer: {
+        ...testConfig.summarizer,
+        mode: 'inherit',
+        provider: undefined,
+        model: undefined,
+      },
+    }
+
+    const result = await generateStatusSummary({
+      snapshot,
+      config: inheritConfig,
+      reason: 'manual',
+      ctx: mockCtx,
+    })
+
+    expect(capturedOptions).toBeDefined()
+    expect(capturedOptions?.provider).toBe('omnilocal')
+    expect(capturedOptions?.model).toBe('gemini-3.8-flash-tiered-pooled')
+    expect(result.summary.accomplished).toEqual(['Processed via default model'])
+    expect(result.tokenUsage?.isHeuristic).toBe(false)
+  })
 })
 
 describe('AgentStatusMonitor plugin lifecycle & hooks', () => {
@@ -906,6 +963,7 @@ describe('AgentStatusMonitor plugin lifecycle & hooks', () => {
     await ctx.plugin(SessionStore)
     const fork = await ctx.plugin(AgentStatusMonitor, {
       triggers: {
+        mode: 'auto',
         stepThreshold: 2,
         cooldownSeconds: 0,
       },
@@ -959,6 +1017,7 @@ describe('AgentStatusMonitor plugin lifecycle & hooks', () => {
     await ctx.plugin(SessionStore)
     const fork = await ctx.plugin(AgentStatusMonitor, {
       triggers: {
+        mode: 'auto',
         stepThreshold: 20,
         cooldownSeconds: 0,
       },
