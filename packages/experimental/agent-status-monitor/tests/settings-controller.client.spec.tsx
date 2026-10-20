@@ -508,6 +508,36 @@ describe('StatusMonitorSettingsCard Component', () => {
     expect(modelInput.disabled).toBe(false)
   })
 
+  it('renders searchable model catalog picker when candidates are provided in custom mode', () => {
+    const controller = new StatusMonitorSettingsController()
+    controller.edit('summarizer.mode', 'custom')
+    controller.setModelCandidates([
+      { provider: 'omnilocal', providerName: 'OmniLocal', model: 'gemini-3.8-flash-tiered-pooled', modelName: 'Gemini 3.8 Flash' },
+      { provider: 'deepseek', providerName: 'DeepSeek', model: 'deepseek-chat', modelName: 'DeepSeek V3' },
+    ])
+
+    render(<StatusMonitorSettingsCard controller={controller} />)
+
+    const picker = screen.getByTestId('model-catalog-picker')
+    expect(picker).toBeTruthy()
+
+    // Both candidates visible initially
+    expect(screen.getByText('Gemini 3.8 Flash')).toBeTruthy()
+    expect(screen.getByText('DeepSeek V3')).toBeTruthy()
+
+    // Search filtering
+    const searchInput = screen.getByLabelText(settingsEn['summarizer.modelPicker.search']) as HTMLInputElement
+    fireEvent.change(searchInput, { target: { value: 'gemini' } })
+
+    expect(screen.getByText('Gemini 3.8 Flash')).toBeTruthy()
+    expect(screen.queryByText('DeepSeek V3')).toBeNull()
+
+    // Click candidate selects it
+    fireEvent.click(screen.getByText('Gemini 3.8 Flash'))
+    expect(controller.getSnapshot()['summarizer.provider'].text).toBe('omnilocal')
+    expect(controller.getSnapshot()['summarizer.model'].text).toBe('gemini-3.8-flash-tiered-pooled')
+  })
+
   it('allows editing fields and stages changes', () => {
     const controller = new StatusMonitorSettingsController()
     render(<StatusMonitorSettingsCard controller={controller} />)

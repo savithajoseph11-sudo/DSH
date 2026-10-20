@@ -23,6 +23,7 @@ import {
 } from './locales.ts'
 import {
   AGENT_STATUS_MONITOR_NS,
+  type RegisteredModelCandidate,
   StatusMonitorSettingsController,
 } from './settings-controller.ts'
 import { statusCardDefinition } from './status-card-node.ts'
@@ -91,6 +92,35 @@ export function apply(ctx: ClientContext): void {
   const t = ctx.locale.bind(SETTINGS_NS)
   const card = new StatusMonitorSettingsController(ctx.configForms.get(AGENT_STATUS_MONITOR_NS))
   ctx.effect(() => () => { card.dispose() }, 'agent-status-monitor: form subscription')
+
+  const remote = (ctx as unknown as {
+    remote?: {
+      session?: {
+        modelCatalog?: () => Promise<{
+          ok: boolean
+          value: { groups: { id: string; name: string; models: { id: string; name: string }[] }[] }
+        }>
+      }
+    }
+  }).remote
+  if (remote?.session?.modelCatalog) {
+    void remote.session.modelCatalog().then((res) => {
+      if (res && res.ok && res.value?.groups) {
+        const candidates: RegisteredModelCandidate[] = []
+        for (const g of res.value.groups) {
+          for (const m of g.models) {
+            candidates.push({
+              provider: g.id,
+              providerName: g.name,
+              model: m.id,
+              modelName: m.name,
+            })
+          }
+        }
+        card.setModelCandidates(candidates)
+      }
+    }).catch(() => {})
+  }
 
   ctx.effect(() => ctx.configForms.whileServed([AGENT_STATUS_MONITOR_NS], () => {
     const offSection = ctx.slots.inject('settings.section', () => ctx.slots.register({

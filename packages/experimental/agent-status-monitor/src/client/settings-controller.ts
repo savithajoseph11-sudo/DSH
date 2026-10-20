@@ -35,12 +35,21 @@ export interface StatusMonitorSettingsCardState extends SettingsFormShell {
   'presentation.maxTokens': SettingsFieldState
 }
 
+/** One candidate model available in the DSH host runtime. */
+export interface RegisteredModelCandidate {
+  provider: string
+  providerName: string
+  model: string
+  modelName: string
+}
+
 /** Injected face exposing the reactive snapshot and form actions. */
 export interface StatusMonitorSettingsCardFace extends SettingsFormActions {
   hooks: {
     statusMonitorSettings: SnapshotStore<StatusMonitorSettingsCardState>
   }
   resetSystemPrompt?: () => void
+  modelCandidates?: readonly RegisteredModelCandidate[]
 }
 
 /** Bounded integer field specification with range validation. */
@@ -407,6 +416,18 @@ export class StatusMonitorSettingsController {
     }
   }
 
+  private modelCandidatesList: RegisteredModelCandidate[] = []
+
+  /** Register available DSH models discovered at runtime. */
+  setModelCandidates(candidates: RegisteredModelCandidate[]): void {
+    this.modelCandidatesList = [...candidates]
+  }
+
+  /** Read current available models list. */
+  getModelCandidates(): readonly RegisteredModelCandidate[] {
+    return this.modelCandidatesList
+  }
+
   /** Current snapshot of the form and its fields. */
   getSnapshot(): StatusMonitorSettingsCardState {
     return this.store.getSnapshot()
@@ -417,6 +438,7 @@ export class StatusMonitorSettingsController {
     return {
       hooks: { statusMonitorSettings: this.store },
       resetSystemPrompt: () => { this.resetSystemPrompt() },
+      modelCandidates: this.modelCandidatesList,
       ...this.form.actions(),
     }
   }

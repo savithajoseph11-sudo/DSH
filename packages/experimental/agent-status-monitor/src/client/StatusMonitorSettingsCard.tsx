@@ -66,6 +66,8 @@ export function StatusMonitorSettingsCard(props: StatusMonitorSettingsCardProps)
 
   const state: StatusMonitorSettingsCardState = hookState ?? storeState
   const isInherit = state['summarizer.mode'].text !== 'custom'
+  const [searchQuery, setSearchQuery] = useState('')
+  const modelCandidates = props.modelCandidates ?? activeController.getModelCandidates()
 
   const save = props.save ?? (() => { void activeController.save() })
   const discard = props.discard ?? (() => { activeController.discard() })
@@ -213,6 +215,63 @@ export function StatusMonitorSettingsCard(props: StatusMonitorSettingsCardProps)
           />
           <p className={css.hint}>{t('summarizer.mode.hint')}</p>
         </div>
+
+        {!isInherit && modelCandidates && modelCandidates.length > 0 ? (
+          <div className={css.modelPicker} data-testid="model-catalog-picker">
+            <div className={css.modelPickerHead}>
+              <span className={css.modelPickerTitle}>{t('summarizer.modelPicker.label')}</span>
+            </div>
+            <input
+              type="search"
+              className={css.searchInput}
+              placeholder={t('summarizer.modelPicker.search')}
+              aria-label={t('summarizer.modelPicker.search')}
+              value={searchQuery}
+              onChange={(e) => { setSearchQuery(e.target.value) }}
+            />
+            <div className={css.modelList} role="listbox" aria-label={t('summarizer.modelPicker.label')}>
+              {modelCandidates
+                .filter((m) => {
+                  if (!searchQuery.trim()) return true
+                  const q = searchQuery.toLowerCase().trim()
+                  return m.model.toLowerCase().includes(q)
+                    || m.modelName.toLowerCase().includes(q)
+                    || m.provider.toLowerCase().includes(q)
+                    || m.providerName.toLowerCase().includes(q)
+                })
+                .slice(0, 20)
+                .map((m) => {
+                  const isSelected = state['summarizer.provider'].text === m.provider && state['summarizer.model'].text === m.model
+                  return (
+                    <button
+                      key={`${m.provider}/${m.model}`}
+                      type="button"
+                      className={`${css.modelItem}${isSelected ? ` ${css.modelItemActive}` : ''}`}
+                      onClick={() => {
+                        edit('summarizer.provider', m.provider)
+                        edit('summarizer.model', m.model)
+                      }}
+                      role="option"
+                      aria-selected={isSelected}
+                    >
+                      <span className={css.modelItemTitle}>{m.modelName || m.model}</span>
+                      <span className={css.modelItemProvider}>{m.providerName || m.provider}</span>
+                    </button>
+                  )
+                })}
+              {modelCandidates.filter((m) => {
+                if (!searchQuery.trim()) return true
+                const q = searchQuery.toLowerCase().trim()
+                return m.model.toLowerCase().includes(q)
+                  || m.modelName.toLowerCase().includes(q)
+                  || m.provider.toLowerCase().includes(q)
+                  || m.providerName.toLowerCase().includes(q)
+              }).length === 0 ? (
+                  <p className={css.noMatches}>{t('summarizer.modelPicker.noMatches')}</p>
+                ) : null}
+            </div>
+          </div>
+        ) : null}
 
         <SettingsValueField
           id="status-monitor-summarizer-provider"
