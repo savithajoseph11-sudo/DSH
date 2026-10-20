@@ -1,4 +1,5 @@
 /** Browser plugin for agent status monitor conversation node, chat card, and settings pages. */
+import { createElement } from 'react'
 import type { Context as ClientContext } from '@deepseek-ai/cordis'
 import type {} from '@deepseek-ai/dsh-client-locale/client'
 import type {} from '@deepseek-ai/dsh-client-ui-chat/client'
@@ -7,6 +8,7 @@ import type {} from '@deepseek-ai/dsh-client-ui-plugin-manager/client'
 import type {} from '@deepseek-ai/dsh-client-ui-renderer/client'
 import type {} from '@deepseek-ai/dsh-client-ui-settings/client'
 import { StatusCardView } from './StatusCardView.tsx'
+import { StatusMonitorArtwork, StatusMonitorIcon } from './StatusMonitorIcon.tsx'
 import { StatusMonitorSettingsCard } from './StatusMonitorSettingsCard.tsx'
 import { StatusTriggerPill } from './StatusTriggerPill.tsx'
 import {
@@ -31,6 +33,7 @@ export * from './StatusCardView.tsx'
 export * from './settings-controller.ts'
 export * from './StatusMonitorSettingsCard.tsx'
 export * from './StatusTriggerPill.tsx'
+export * from './StatusMonitorIcon.tsx'
 
 /** Required services for Definition, keyed renderer, copy, and settings forms. */
 export const inject = ['uiConversation', 'slots', 'locale', 'configForms']
@@ -96,7 +99,10 @@ export function apply(ctx: ClientContext): void {
       order: 25,
       label: () => t('nav'),
       locale: SETTINGS_NS,
-      inject: () => card.inject(),
+      inject: () => ({
+        ...card.inject(),
+        icon: () => createElement(StatusMonitorIcon, { size: 16 }),
+      }),
     }, StatusMonitorSettingsCard))
 
     const offPlugin = ctx.slots.inject('plugins.item', () => ctx.slots.register({
@@ -105,7 +111,10 @@ export function apply(ctx: ClientContext): void {
       order: 35,
       label: () => t('title'),
       locale: SETTINGS_NS,
-      inject: () => card.inject(),
+      inject: () => ({
+        ...card.inject(),
+        icon: () => createElement(StatusMonitorArtwork, { size: 36 }),
+      }),
     }, StatusMonitorSettingsCard))
 
     const offTab = ctx.slots.inject('settings.plugins.tab', () => ctx.slots.register({
@@ -114,7 +123,10 @@ export function apply(ctx: ClientContext): void {
       order: 25,
       label: () => t('title'),
       locale: SETTINGS_NS,
-      inject: () => card.inject(),
+      inject: () => ({
+        ...card.inject(),
+        icon: () => createElement(StatusMonitorIcon, { size: 16 }),
+      }),
     }, StatusMonitorSettingsCard))
 
     return () => {

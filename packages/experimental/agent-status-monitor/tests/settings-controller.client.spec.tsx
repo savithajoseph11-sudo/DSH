@@ -27,6 +27,8 @@ import {
   ru,
   settingsEn,
   settingsRu,
+  StatusMonitorArtwork,
+  StatusMonitorIcon,
   StatusTriggerPill,
 } from '../src/client/index.ts'
 import {
@@ -623,6 +625,28 @@ describe('StatusTriggerPill Component', () => {
   })
 })
 
+describe('StatusMonitorIcon Component', () => {
+  it('renders StatusMonitorIcon svg with custom size and class', () => {
+    const { container } = render(<StatusMonitorIcon size={24} className="test-pulse-icon" />)
+    const svg = container.querySelector('svg')
+    expect(svg).toBeTruthy()
+    expect(svg?.getAttribute('width')).toBe('24')
+    expect(svg?.getAttribute('height')).toBe('24')
+    expect(svg?.getAttribute('class')).toBe('test-pulse-icon')
+    expect(container.querySelector('path')).toBeTruthy()
+    expect(container.querySelector('circle')).toBeTruthy()
+  })
+
+  it('renders StatusMonitorArtwork with gradient and matching dimensions', () => {
+    const { container } = render(<StatusMonitorArtwork size={36} />)
+    const svg = container.querySelector('svg')
+    expect(svg).toBeTruthy()
+    expect(svg?.getAttribute('width')).toBe('36')
+    expect(svg?.getAttribute('viewBox')).toBe('0 0 36 36')
+    expect(container.querySelector('linearGradient#statusMonGrad')).toBeTruthy()
+  })
+})
+
 describe('Client Plugin Registration (apply)', () => {
   it('declares expected inject services', () => {
     expect(inject).toEqual(['uiConversation', 'slots', 'locale', 'configForms'])
@@ -688,8 +712,9 @@ describe('Client Plugin Registration (apply)', () => {
       order: 25,
     })
     expect(resolveSlotLabel(section.options.label)).toBe('Agent Status')
-    const sectionFace = (section.inject as () => Pick<StatusMonitorSettingsCardFace, 'hooks'>)()
+    const sectionFace = (section.inject as () => Pick<StatusMonitorSettingsCardFace, 'hooks'> & { icon?: unknown })()
     expect(Object.keys(sectionFace.hooks)).toEqual(['statusMonitorSettings'])
+    expect(typeof sectionFace.icon).toBe('function')
 
     // 2. plugins.item registration
     const pluginEntries = slots.entries('plugins.item')
@@ -700,8 +725,9 @@ describe('Client Plugin Registration (apply)', () => {
       order: 35,
     })
     expect(resolveSlotLabel(plugin.options.label)).toBe('Agent Status Monitor')
-    const pluginFace = (plugin.inject as () => Pick<StatusMonitorSettingsCardFace, 'hooks'>)()
+    const pluginFace = (plugin.inject as () => Pick<StatusMonitorSettingsCardFace, 'hooks'> & { icon?: unknown })()
     expect(Object.keys(pluginFace.hooks)).toEqual(['statusMonitorSettings'])
+    expect(typeof pluginFace.icon).toBe('function')
 
     // 3. settings.plugins.tab registration
     const tabEntries = slots.entries('settings.plugins.tab')
@@ -713,8 +739,9 @@ describe('Client Plugin Registration (apply)', () => {
     })
     expect(tab.component).toBe(StatusMonitorSettingsCard)
     expect(resolveSlotLabel(tab.options.label)).toBe('Agent Status Monitor')
-    const tabFace = (tab.inject as () => Pick<StatusMonitorSettingsCardFace, 'hooks'>)()
+    const tabFace = (tab.inject as () => Pick<StatusMonitorSettingsCardFace, 'hooks'> & { icon?: unknown })()
     expect(Object.keys(tabFace.hooks)).toEqual(['statusMonitorSettings'])
+    expect(typeof tabFace.icon).toBe('function')
 
     // 4. conversation.composer.dock registration
     const dockEntries = slots.entries('conversation.composer.dock')
