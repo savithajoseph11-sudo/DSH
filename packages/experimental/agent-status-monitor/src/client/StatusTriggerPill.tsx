@@ -1,9 +1,10 @@
 /** Composer dock pill button for triggering an on-demand status check. */
 
 import { useState, type ReactNode } from 'react'
-import { IconGaugeOutlineRegular, Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
+import { Tooltip } from '@deepseek-ai/dsh-client-ui-primitives'
 import type { InjectFace, PropsLocale, PropsRuntime } from '@deepseek-ai/dsh-client-ui-slots'
 import { en, type StatusCardKey } from './locales.ts'
+import { StatusMonitorIcon } from './StatusMonitorIcon.tsx'
 import css from './StatusTriggerPill.module.css'
 
 /** Injected face provided to StatusTriggerPill by composer dock registration. */
@@ -62,8 +63,8 @@ export function StatusTriggerPill(props: StatusTriggerPillProps) {
         title={tooltip}
         data-composer-stat="agent-status-trigger"
       >
-        <span className={css.icon} aria-hidden="true">
-          {props.icon ?? <IconGaugeOutlineRegular />}
+        <span className={`${css.icon}${isLoading ? ` ${css.pulsing}` : ''}`} aria-hidden="true">
+          {props.icon ?? <StatusMonitorIcon size={14} />}
         </span>
         <span className={css.label}>{label}</span>
       </button>

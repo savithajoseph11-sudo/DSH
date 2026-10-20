@@ -34,7 +34,7 @@ export const zh = {
   'meta.elapsed': '耗时: {elapsed}',
   'meta.tokens': 'Token: {tokens}',
   'dock.status': '状态',
-  'dock.triggerTooltip': '/status',
+  'dock.triggerTooltip': '检查活动状态 (/status)',
   'dock.triggering': '生成中…',
 }
 
@@ -67,7 +67,7 @@ export const en: Record<StatusCardKey, string> = {
   'meta.elapsed': 'Elapsed: {elapsed}',
   'meta.tokens': 'Tokens: {tokens}',
   'dock.status': 'Status',
-  'dock.triggerTooltip': '/status',
+  'dock.triggerTooltip': 'Check status (/status)',
   'dock.triggering': 'Generating…',
 }
 
@@ -97,7 +97,7 @@ export const ru: Record<StatusCardKey, string> = {
   'meta.elapsed': 'Время: {elapsed}',
   'meta.tokens': 'Токены: {tokens}',
   'dock.status': 'Статус',
-  'dock.triggerTooltip': '/status',
+  'dock.triggerTooltip': 'Статус активности (/status)',
   'dock.triggering': 'Создание…',
 }
 

@@ -7,7 +7,7 @@
   box-sizing: border-box;
   height: 24px;
   padding: 2px 8px;
-  border: none;
+  border: 1px solid var(--dsw-alias-border-subtle, rgba(255, 255, 255, 0.08));
   border-radius: 999px;
   corner-shape: round;
   background: var(--dsw-alias-control-subtle-bg, transparent);
@@ -19,11 +19,12 @@
   cursor: pointer;
   white-space: nowrap;
   user-select: none;
-  transition: background-color 150ms ease, color 150ms ease;
+  transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 
 .pill:hover:not(:disabled) {
   background: var(--dsw-alias-control-subtle-hover, var(--dsw-alias-interactive-bg-hover));
+  border-color: var(--dsw-alias-border-hover, rgba(255, 255, 255, 0.16));
   color: var(--dsw-alias-label-primary);
 }
 
@@ -69,4 +70,20 @@
 
 .pill:hover:not(:disabled) .label {
   color: var(--dsw-alias-label-primary);
+}
+
+@keyframes pulseGlow {
+  0%, 100% {
+    transform: scale(1);
+    opacity: 0.8;
+  }
+  50% {
+    transform: scale(1.15);
+    opacity: 1;
+  }
+}
+
+.pulsing {
+  animation: pulseGlow 1.2s ease-in-out infinite;
+  color: var(--dsw-alias-state-business-primary, #3b82f6);
 }
